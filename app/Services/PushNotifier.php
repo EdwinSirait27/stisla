@@ -27,8 +27,8 @@ use Ramsey\Uuid\Uuid;
  * Payload data untuk aplikasi (hooks/usePushNotification.ts di hrx-attendance-app):
  * - type : kategori layar yang dibuka: attendance | overtime | roster | announcement (+ id);
  * - kind : jenis notifikasi lengkap (sama dengan push_notification_logs.type), ref, notification_id.
- * channelId Android (attendance / announcements) hanya dikirim kalau services.expo.channels aktif:
- * notifikasi dengan channel yang belum dibuat aplikasi tidak ditampilkan sama sekali oleh Android,
+ * channelId Android: "default" (ada di semua build aplikasi), atau attendance / announcements kalau
+ * services.expo.channels aktif. Channel yang belum dibuat aplikasi bisa membuat notifikasi tidak tampil,
  * jadi aktifkan setelah semua karyawan memakai build aplikasi yang membuat channel tersebut.
  */
 class PushNotifier
@@ -212,9 +212,12 @@ class PushNotifier
                 'type' => $category, 'kind' => $i['type'], 'ref' => $i['ref'], 'notification_id' => $logId,
             ]),
         ];
-        if (config('services.expo.channels')) {
-            $payload['channelId'] = $category === 'announcement' ? 'announcements' : 'attendance';
-        }
+        // Selalu pakai channel buatan aplikasi (bergetar, prioritas MAX). Tanpa channelId Android
+        // memakai channel cadangan Expo dengan getar bawaan HP. "default" dibuat semua build aplikasi
+        // sebelum token push didaftarkan, jadi aman untuk HP mana pun yang punya token.
+        $payload['channelId'] = config('services.expo.channels')
+            ? ($category === 'announcement' ? 'announcements' : 'attendance')
+            : 'default';
         return $payload;
     }
 
