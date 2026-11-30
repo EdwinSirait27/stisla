@@ -1,361 +1,239 @@
 <?php
 
-// namespace App\Console\Commands;
-
-// use App\Models\Roster;
-// use App\Models\PushToken;
-// use Carbon\Carbon;
-// use Illuminate\Console\Command;
-// use Illuminate\Support\Facades\Http;
-// use Illuminate\Support\Facades\Log;
-
-// class SendAttendanceReminder extends Command
-// {
-//     protected $signature = 'attendance:send-reminder {type : checkin atau checkout}';
-//     protected $description = 'Kirim reminder absensi berdasarkan roster hari ini';
-
-//     public function handle()
-//     {
-//         $type = $this->argument('type');
-//         $today = Carbon::today()->toDateString();
-
-//         // Ambil semua roster hari ini yang jadwalnya Work
-//         $rosters = Roster::whereDate('date', $today)
-//             ->where('day_type', 'Work')
-//             ->with(['employee.user'])
-//             ->get();
-
-//         if ($rosters->isEmpty()) {
-//             $this->info('Tidak ada jadwal kerja hari ini.');
-//             return;
-//         }
-
-//         $messages = [];
-
-//         foreach ($rosters as $roster) {
-//             $employee = $roster->employee;
-//             if (!$employee || !$employee->user) continue;
-
-//             $tokens = PushToken::where('user_id', $employee->user->id)
-//                 ->where('is_active', true)
-//                 ->pluck('token')
-//                 ->toArray();
-
-//             if (empty($tokens)) continue;
-
-//             if ($type === 'checkin') {
-//                 $title = 'Reminder Absensi Masuk 🕐';
-//                 $body = "Selamat pagi {$employee->employee_name}! Jangan lupa absen masuk hari ini.";
-//             } else {
-//                 $title = 'Reminder Absensi Pulang 🏠';
-//                 $body = "Hei {$employee->employee_name}! Jangan lupa absen pulang sebelum meninggalkan kantor.";
-//             }
-
-//             foreach ($tokens as $token) {
-//                 $messages[] = [
-//                     'to' => $token,
-//                     'sound' => 'default',
-//                     'title' => $title,
-//                     'body' => $body,
-//                     'data' => ['type' => $type],
-//                 ];
-//             }
-//         }
-
-//         if (empty($messages)) {
-//             $this->info('Tidak ada push token yang terdaftar untuk dikirim.');
-//             return;
-//         }
-
-//         // Kirim ke Expo Push API (max 100 per request)
-//         $chunks = array_chunk($messages, 100);
-
-//         foreach ($chunks as $chunk) {
-//             try {
-//                 $response = Http::post('https://exp.host/--/api/v2/push/send', $chunk);
-//                 Log::info('Expo push response: ' . $response->body());
-//             } catch (\Exception $e) {
-//                 Log::error('Gagal kirim push notification: ' . $e->getMessage());
-//             }
-//         }
-
-//         $this->info('Berhasil mengirim ' . count($messages) . ' notifikasi.');
-//     }
-// }
 namespace App\Console\Commands;
 
-use App\Models\Roster;
-use App\Models\PushToken;
-use App\Models\User;
+use App\Models\Announcement;
 use App\Models\AttendanceLog;
+use App\Models\OvertimeAttendanceLog;
+use App\Models\Overtimesubmissions;
+use App\Models\Roster;
+use App\Services\PushNotifier;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
-// class SendAttendanceReminder extends Command
-// {
-//     protected $signature = 'attendance:send-reminder';
-//     protected $description = 'Kirim reminder absensi berdasarkan jam shift roster hari ini';
-
-//     public function handle()
-//     {
-//         $now = Carbon::now('Asia/Makassar');
-//         $today = $now->toDateString();
-
-//         // Ambil semua roster hari ini yang jadwalnya Work dan punya shift
-//         $rosters = Roster::whereDate('date', $today)
-//             ->where('day_type', 'Work')
-//             ->whereNotNull('shift_id')
-//             ->with(['employee.user', 'shift'])
-//             ->get();
-
-//         if ($rosters->isEmpty()) {
-//             $this->info('Tidak ada jadwal kerja hari ini.');
-//             return;
-//         }
-
-//         $messages = [];
-
-//         foreach ($rosters as $roster) {
-//             $employee = $roster->employee;
-//             $shift = $roster->shift;
-
-//             if (!$employee || !$employee->user || !$shift) continue;
-
-//             $userId = $employee->user->id;
-
-//             // Parse jam shift dari roster
-//             $shiftStart = Carbon::parse($today . ' ' . $shift->start_time, 'Asia/Makassar');
-//             $shiftEnd = Carbon::parse($today . ' ' . $shift->end_time, 'Asia/Makassar');
-
-//             // Reminder checkin: 30 menit sebelum jam masuk
-//             $reminderCheckin = $shiftStart->copy()->subMinutes(30);
-
-//             // Reminder checkout: 15 menit sebelum jam pulang
-//             $reminderCheckout = $shiftEnd->copy()->subMinutes(15);
-
-//             // Cek apakah sekarang dalam window 15 menit dari waktu reminder
-//             $isCheckinTime = $now->between(
-//                 $reminderCheckin,
-//                 $reminderCheckin->copy()->addMinutes(15)
-//             );
-
-//             $isCheckoutTime = $now->between(
-//                 $reminderCheckout,
-//                 $reminderCheckout->copy()->addMinutes(15)
-//             );
-
-//             if (!$isCheckinTime && !$isCheckoutTime) continue;
-
-//             // Cek apakah karyawan sudah absen (hindari kirim notif yang tidak perlu)
-//             if ($isCheckinTime) {
-//                 $alreadyCheckin = AttendanceLog::where('employee_id', $employee->id)
-//                     ->whereDate('logged_at', $today)
-//                     ->where('type', 'checkin')
-//                     ->where('status', '!=', 'rejected')
-//                     ->exists();
-
-//                 if ($alreadyCheckin) continue; // Sudah checkin, skip
-//             }
-
-//             if ($isCheckoutTime) {
-//                 $alreadyCheckout = AttendanceLog::where('employee_id', $employee->id)
-//                     ->whereDate('logged_at', $today)
-//                     ->where('type', 'checkout')
-//                     ->where('status', '!=', 'rejected')
-//                     ->exists();
-
-//                 if ($alreadyCheckout) continue; // Sudah checkout, skip
-//             }
-
-//             $tokens = PushToken::where('user_id', $userId)
-//                 ->where('is_active', true)
-//                 ->pluck('token')
-//                 ->toArray();
-
-//             if (empty($tokens)) continue;
-
-//             if ($isCheckinTime) {
-//                 $title = 'Reminder Absensi Masuk 🕐';
-//                 $body = "Selamat pagi {$employee->employee_name}! Shift Anda mulai jam {$shiftStart->format('H:i')}. Jangan lupa absen masuk.";
-//             } else {
-//                 $title = 'Reminder Absensi Pulang 🏠';
-//                 $body = "Hei {$employee->employee_name}! Shift Anda selesai jam {$shiftEnd->format('H:i')}. Jangan lupa absen pulang.";
-//             }
-
-//             foreach ($tokens as $token) {
-//                 $messages[] = [
-//                     'to' => $token,
-//                     'sound' => 'default',
-//                     'title' => $title,
-//                     'body' => $body,
-//                     'data' => [
-//                         'type' => $isCheckinTime ? 'checkin' : 'checkout',
-//                     ],
-//                 ];
-//             }
-//         }
-
-//         if (empty($messages)) {
-//             $this->info('Tidak ada notifikasi yang perlu dikirim saat ini.');
-//             return;
-//         }
-
-//         // Kirim ke Expo Push API (max 100 per request)
-//         $chunks = array_chunk($messages, 100);
-
-//         foreach ($chunks as $chunk) {
-//             try {
-//                 $response = Http::post('https://exp.host/--/api/v2/push/send', $chunk);
-//                 Log::info('Expo push response: ' . $response->body());
-//                 $this->info('Terkirim ' . count($chunk) . ' notifikasi.');
-//             } catch (\Exception $e) {
-//                 Log::error('Gagal kirim push notification: ' . $e->getMessage());
-//             }
-//         }
-
-//         $this->info('Total ' . count($messages) . ' notifikasi berhasil diproses.');
-//     }
-// }
-
+/**
+ * Notifikasi push terjadwal untuk aplikasi mobile (dijalankan tiap menit):
+ *
+ * Absensi (dari roster Work + shift; split shift per blok, shift malam lewat tengah malam ikut):
+ * - reminder absen masuk  : BEFORE menit sebelum jam masuk, kalau belum absen masuk;
+ * - reminder absen pulang : BEFORE menit sebelum jam pulang, kalau sudah masuk dan belum pulang;
+ * - tidak absen masuk     : MISSED_CHECKIN_AFTER menit setelah jam masuk, kalau belum absen masuk;
+ * - tidak absen pulang    : MISSED_CHECKOUT_AFTER menit setelah jam pulang, kalau sudah masuk dan belum pulang.
+ * Karyawan exempt (tidak wajib absen) dilewati.
+ *
+ * Lembur (Overtimesubmissions Approved, start_time / end_time):
+ * - reminder absen masuk lembur  : BEFORE menit sebelum start_time, kalau belum absen masuk lembur;
+ * - reminder absen pulang lembur : BEFORE menit sebelum end_time, kalau sudah masuk dan belum pulang.
+ *
+ * Pengumuman: yang sudah terbit (publish_date <= hari ini), masih berlaku, dan belum pernah dikirim,
+ * dikirim ke semua karyawan antara jam ANNOUNCE_FROM dan ANNOUNCE_UNTIL.
+ *
+ * Setiap notifikasi punya waktu jatuh tempo dan masih dikirim sampai WINDOW menit setelahnya (kalau
+ * scheduler sempat terlambat). PushNotifier mencatat (karyawan, type, ref), jadi tidak ada yang terkirim dua kali.
+ */
 class SendAttendanceReminder extends Command
 {
-    protected $signature = 'attendance:send-reminder';
-    protected $description = 'Kirim reminder absensi berdasarkan jam shift roster hari ini';
+    protected $signature = 'attendance:send-reminder {--dry-run : Tampilkan notifikasi yang jatuh tempo tanpa mengirim}';
+    protected $description = 'Notifikasi push mobile: reminder & tidak absen (roster), reminder lembur, pengumuman baru';
 
-    public function handle()
+    public const BEFORE = 5;
+    public const MISSED_CHECKIN_AFTER = 15;
+    public const MISSED_CHECKOUT_AFTER = 30;
+    private const WINDOW = 30;
+    private const ANNOUNCE_FROM = 7;
+    private const ANNOUNCE_UNTIL = 21;
+
+    public function handle(PushNotifier $notifier): int
     {
-        $now = Carbon::now('Asia/Makassar');
-        $today = $now->toDateString();
+        $now = now();
+        $items = array_merge($this->attendanceItems($now), $this->overtimeItems($now));
 
-        // Ambil semua roster hari ini yang jadwalnya Work dan punya shift
-        $rosters = Roster::whereDate('date', $today)
+        if ($this->option('dry-run')) {
+            foreach ($items as $i) $this->line("[{$i['type']}] {$i['employee_id']} — {$i['title']}: {$i['body']}");
+            $this->info(count($items) . ' notifikasi jatuh tempo (tidak dikirim).');
+            return self::SUCCESS;
+        }
+
+        if ($items) {
+            $r = $notifier->sendMany($items);
+            $this->info("Reminder: {$r['sent']} terkirim, {$r['failed']} gagal, {$r['no_token']} tanpa token, {$r['skipped']} dilewati.");
+        }
+
+        $this->announcements($notifier, $now);
+
+        return self::SUCCESS;
+    }
+
+    /** Jatuh tempo sekarang: $at <= now < $at + $window menit. */
+    private function due(Carbon $now, Carbon $at, int $window = self::WINDOW): bool
+    {
+        return $now->gte($at) && $now->lt($at->copy()->addMinutes($window));
+    }
+
+    private function attendanceItems(Carbon $now): array
+    {
+        $dates = [$now->copy()->subDay()->toDateString(), $now->toDateString()];
+
+        $rosters = Roster::whereIn('date', $dates)
             ->where('day_type', 'Work')
             ->whereNotNull('shift_id')
-            ->with(['employee:id,employee_name,attendance_type', 'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end'])
+            ->with(['employee:id,employee_name,attendance_type,status', 'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end'])
             ->get()
-            // Karyawan exempt tidak wajib absen, jangan diingatkan
-            ->reject(fn($r) => $r->employee?->isAttendanceExempt());
+            ->filter(fn($r) => $r->employee && $r->shift && $r->employee->status === 'Active' && !$r->employee->isAttendanceExempt());
+        if ($rosters->isEmpty()) return [];
 
-        if ($rosters->isEmpty()) {
-            $this->info('Tidak ada jadwal kerja hari ini.');
-            return;
-        }
-
-        // Preload semua user sekaligus (hindari N+1 query)
-        $employeeIds = $rosters->pluck('employee_id')->filter()->unique();
-
-        $usersByEmployeeId = User::whereIn('employee_id', $employeeIds)
-            ->get(['id', 'employee_id'])
-            ->keyBy('employee_id');
-
-        // Preload semua push token sekaligus
-        $userIds = $usersByEmployeeId->pluck('id');
-        $pushTokensByUserId = PushToken::whereIn('user_id', $userIds)
-            ->where('is_active', true)
-            ->get(['user_id', 'token'])
-            ->groupBy('user_id');
-
-        // Preload attendance hari ini (checkin & checkout) sekaligus
-        $todayAttendance = AttendanceLog::whereIn('employee_id', $employeeIds)
-            ->whereDate('logged_at', $today)
-            ->where('status', '!=', 'rejected')
-            ->get(['employee_id', 'type', 'session'])
-            ->groupBy('employee_id');
-
-        $messages = [];
-
+        // Hitung jadwal dulu, ambil log absensi hanya untuk roster yang punya notifikasi jatuh tempo
+        $due = [];
         foreach ($rosters as $roster) {
-            $employee = $roster->employee;
-            $shift = $roster->shift;
-
-            if (!$employee || !$shift) continue;
-
-            $user = $usersByEmployeeId->get($employee->id);
-            if (!$user) continue;
-
-            $tokens = $pushTokensByUserId->get($user->id);
-            if (!$tokens || $tokens->isEmpty()) continue;
-
-            // Cek status absensi dari preloaded data (tanpa query tambahan)
-            $employeeAttendance = $todayAttendance->get($employee->id, collect());
-
-            // Shift biasa satu blok; split shift dua blok, masing-masing diingatkan masuk & pulang
-            $blocks  = $shift->blocks();
-            $isSplit = count($blocks) > 1;
-            $title = $body = $type = null;
-
-            foreach ($blocks as $i => [$blockStart, $blockEnd]) {
-                $session    = $i + 1;
-                $blockLabel = $isSplit ? " blok {$session}" : '';
-                $shiftStart = Carbon::parse($today . ' ' . $blockStart, 'Asia/Makassar');
-                $shiftEnd   = Carbon::parse($today . ' ' . $blockEnd, 'Asia/Makassar');
-
-                // Window reminder: 30 menit sebelum masuk, 15 menit sebelum pulang
-                $reminderCheckin  = $shiftStart->copy()->subMinutes(30);
-                $reminderCheckout = $shiftEnd->copy()->subMinutes(15);
-
-                $isCheckinTime  = $now->between($reminderCheckin, $reminderCheckin->copy()->addMinutes(15));
-                $isCheckoutTime = $now->between($reminderCheckout, $reminderCheckout->copy()->addMinutes(15));
-
-                if (!$isCheckinTime && !$isCheckoutTime) continue;
-
-                $sessionAttendance = $employeeAttendance->filter(fn($a) => (int) ($a->session ?? 1) === $session);
-
-                if ($isCheckinTime) {
-                    if ($sessionAttendance->where('type', 'checkin')->isNotEmpty()) continue;
-
-                    $title = 'Reminder Absensi Masuk 🕐';
-                    $body  = "Halo {$employee->employee_name}! Shift {$shift->shift_name}{$blockLabel} Anda mulai jam {$shiftStart->format('H:i')}. Jangan lupa absen masuk.";
-                    $type  = 'checkin';
-                } else {
-                    if ($sessionAttendance->where('type', 'checkout')->isNotEmpty()) continue;
-
-                    $title = 'Reminder Absensi Pulang 🏠';
-                    $body  = "Hei {$employee->employee_name}! Shift {$shift->shift_name}{$blockLabel} selesai jam {$shiftEnd->format('H:i')}. Jangan lupa absen pulang.";
-                    $type  = 'checkout';
-                }
-                break;
-            }
-
-            if (!$type) continue;
-
-            foreach ($tokens as $pushToken) {
-                $messages[] = [
-                    'to' => $pushToken->token,
-                    'sound' => 'default',
-                    'title' => $title,
-                    'body' => $body,
-                    'data' => ['type' => $type],
+            $blocks = $this->blocks($roster);
+            foreach ($blocks as $n => [$start, $end]) {
+                $checks = [
+                    'checkin_reminder'  => [$start->copy()->subMinutes(self::BEFORE), $start],
+                    'checkout_reminder' => [$end->copy()->subMinutes(self::BEFORE), $end],
+                    'checkin_missed'    => [$start->copy()->addMinutes(self::MISSED_CHECKIN_AFTER), null],
+                    'checkout_missed'   => [$end->copy()->addMinutes(self::MISSED_CHECKOUT_AFTER), null],
                 ];
-            }
-        }
-
-        if (empty($messages)) {
-            $this->info('Tidak ada notifikasi yang perlu dikirim saat ini.');
-            return;
-        }
-
-        // Kirim ke Expo Push API dalam batch maksimal 100 per request
-        $successCount = 0;
-        $chunks = array_chunk($messages, 100);
-
-        foreach ($chunks as $chunk) {
-            try {
-                $response = Http::timeout(10)
-                    ->post('https://exp.host/--/api/v2/push/send', $chunk);
-
-                if ($response->successful()) {
-                    $successCount += count($chunk);
-                } else {
-                    Log::warning('Expo push partial failure: ' . $response->body());
+                foreach ($checks as $kind => [$at, $until]) {
+                    $window = $until ? (int) $at->diffInMinutes($until) : self::WINDOW;
+                    if ($this->due($now, $at, $window)) {
+                        $due[] = compact('roster', 'kind', 'start', 'end') + ['session' => $n + 1, 'split' => count($blocks) > 1];
+                    }
                 }
-            } catch (\Exception $e) {
-                Log::error('Gagal kirim push notification: ' . $e->getMessage());
             }
         }
+        if (!$due) return [];
 
-        $this->info("Berhasil mengirim {$successCount} dari " . count($messages) . " notifikasi.");
+        $logs = AttendanceLog::whereIn('employee_id', collect($due)->pluck('roster.employee_id')->unique()->values())
+            ->whereIn('work_date', $dates)
+            ->where('status', '!=', 'rejected')
+            ->get(['employee_id', 'work_date', 'type', 'session'])
+            ->groupBy(fn($l) => $l->employee_id . '|' . Carbon::parse($l->work_date)->toDateString() . '|' . (int) ($l->session ?: 1));
+
+        $items = [];
+        foreach ($due as $d) {
+            $roster = $d['roster'];
+            $workDate = $roster->date->toDateString();
+            $own = $logs->get($roster->employee_id . '|' . $workDate . '|' . $d['session'], collect());
+            $in = $own->contains('type', 'checkin');
+            $out = $own->contains('type', 'checkout');
+
+            $skip = match ($d['kind']) {
+                'checkin_reminder', 'checkin_missed'   => $in,
+                'checkout_reminder', 'checkout_missed' => !$in || $out,
+            };
+            if ($skip) continue;
+
+            $shift = $roster->shift->shift_name . ($d['split'] ? " blok {$d['session']}" : '');
+            $startAt = $d['start']->format('H:i');
+            $endAt = $d['end']->format('H:i');
+            [$title, $body] = match ($d['kind']) {
+                'checkin_reminder'  => ['Sebentar lagi jam masuk', "Shift {$shift} mulai pukul {$startAt}. Jangan lupa absen masuk."],
+                'checkout_reminder' => ['Sebentar lagi jam pulang', "Shift {$shift} selesai pukul {$endAt}. Jangan lupa absen pulang."],
+                'checkin_missed'    => ['Anda tidak absen masuk', "Shift {$shift} mulai pukul {$startAt} dan belum ada absen masuk. Segera absen atau hubungi atasan Anda."],
+                'checkout_missed'   => ['Anda tidak absen pulang', "Shift {$shift} selesai pukul {$endAt} dan belum ada absen pulang. Segera absen pulang atau hubungi atasan Anda."],
+            };
+
+            $items[] = [
+                'employee_id' => $roster->employee_id,
+                'type'  => 'attendance_' . $d['kind'],
+                'ref'   => "{$roster->id}:{$d['session']}:" . $d['start']->format('Hi') . '-' . $d['end']->format('Hi'),
+                'title' => $title,
+                'body'  => $body,
+                'data'  => ['work_date' => $workDate, 'session' => $d['session'],
+                            'start_at' => $d['start']->toIso8601String(), 'end_at' => $d['end']->toIso8601String()],
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Blok kerja roster sebagai waktu lengkap: [[start, end], ...]. Jam pulang yang lebih kecil dari jam
+     * masuk berarti hari berikutnya (shift malam); blok 2 split shift tidak pernah sebelum blok 1 selesai.
+     */
+    private function blocks(Roster $roster): array
+    {
+        $base = $roster->date->toDateString();
+        $result = [];
+        $prevEnd = null;
+        foreach ($roster->shift->blocks() as [$s, $e]) {
+            if (!$s || !$e) continue;
+            $start = Carbon::parse("{$base} {$s}");
+            while ($prevEnd && $start->lt($prevEnd)) $start->addDay();
+            $end = Carbon::parse($start->toDateString() . " {$e}");
+            if ($end->lte($start)) $end->addDay();
+            $result[] = [$start, $end];
+            $prevEnd = $end;
+        }
+        return $result;
+    }
+
+    private function overtimeItems(Carbon $now): array
+    {
+        $overtimes = Overtimesubmissions::where('status', 'Approved')
+            ->whereBetween('date', [$now->copy()->subDay()->toDateString(), $now->copy()->addDay()->toDateString()])
+            ->whereNotNull('start_time')->whereNotNull('end_time')
+            ->whereHas('balance', fn($q) => $q->where('status', '!=', 'cancelled'))
+            ->get(['id', 'employee_id', 'date', 'end_date', 'start_time', 'end_time']);
+
+        $due = [];
+        foreach ($overtimes as $ot) {
+            [$start, $end] = OvertimeAttendanceLog::overtimeWindow($ot);
+            foreach (['checkin' => $start, 'checkout' => $end] as $kind => $at) {
+                if ($this->due($now, $at->copy()->subMinutes(self::BEFORE), self::BEFORE)) {
+                    $due[] = compact('ot', 'kind', 'start', 'end');
+                }
+            }
+        }
+        if (!$due) return [];
+
+        $logs = OvertimeAttendanceLog::whereIn('overtime_submission_id', collect($due)->pluck('ot.id')->unique()->values())
+            ->get(['overtime_submission_id', 'type'])->groupBy('overtime_submission_id');
+
+        $items = [];
+        foreach ($due as $d) {
+            $own = $logs->get($d['ot']->id, collect());
+            $in = $own->contains('type', 'checkin');
+            if ($d['kind'] === 'checkin' ? $in : (!$in || $own->contains('type', 'checkout'))) continue;
+
+            $items[] = [
+                'employee_id' => $d['ot']->employee_id,
+                'type'  => "overtime_{$d['kind']}_reminder",
+                'ref'   => $d['ot']->id . ':' . $d['start']->format('YmdHi') . '-' . $d['end']->format('YmdHi'),
+                'title' => $d['kind'] === 'checkin' ? 'Sebentar lagi lembur dimulai' : 'Sebentar lagi lembur selesai',
+                'body'  => $d['kind'] === 'checkin'
+                    ? 'Lembur Anda mulai pukul ' . $d['start']->format('H:i') . '. Jangan lupa absen masuk lembur.'
+                    : 'Lembur Anda selesai pukul ' . $d['end']->format('H:i') . '. Jangan lupa absen pulang lembur.',
+                'data'  => ['overtime_submission_id' => $d['ot']->id,
+                            'start_at' => $d['start']->toIso8601String(), 'end_at' => $d['end']->toIso8601String()],
+            ];
+        }
+
+        return $items;
+    }
+
+    private function announcements(PushNotifier $notifier, Carbon $now): void
+    {
+        if ($now->hour < self::ANNOUNCE_FROM || $now->hour > self::ANNOUNCE_UNTIL) return;
+
+        $today = $now->toDateString();
+        $pending = Announcement::whereNull('push_sent_at')
+            ->whereNotNull('publish_date')->whereDate('publish_date', '<=', $today)
+            ->where(fn($q) => $q->whereNull('end_date')->orWhereDate('end_date', '>=', $today))
+            ->orderBy('publish_date')->orderBy('created_at')
+            ->get(['id', 'title', 'content']);
+
+        foreach ($pending as $a) {
+            // Klaim dulu: proses lain yang berjalan bersamaan tidak ikut mengirim
+            if (!Announcement::whereKey($a->id)->whereNull('push_sent_at')->update(['push_sent_at' => now()])) continue;
+
+            $text = preg_replace('/\s+/u', ' ', html_entity_decode(strip_tags(preg_replace('/<(br|\/p|\/li|\/h[1-6]|\/div)[^>]*>/i', ' ', (string) $a->content) ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8')) ?? '';
+            $r = $notifier->send(null, 'announcement', 'announcement:' . $a->id,
+                'Pengumuman: ' . ($a->title ?: 'Tanpa judul'),
+                Str::limit(trim($text), 150) ?: 'Ketuk untuk membaca pengumuman.',
+                ['id' => $a->id, 'announcement_id' => $a->id]);
+            $this->info("Pengumuman {$a->id}: {$r['sent']} terkirim, {$r['no_token']} tanpa token, {$r['failed']} gagal.");
+        }
     }
 }

@@ -96,6 +96,16 @@ public function tapActivity(Activity $activity, string $eventName): void
         'date' => 'date',
     ];
 
+    /** Roster baru / shift atau jenis hari berubah → notifikasi push ke karyawan (diringkas, lihat NotifyRosterChanged). */
+    protected static function booted()
+    {
+        static::saved(function (Roster $roster) {
+            if ($roster->wasRecentlyCreated || $roster->wasChanged(['shift_id', 'day_type', 'date'])) {
+                \App\Jobs\NotifyRosterChanged::remember($roster->employee_id, $roster->date);
+            }
+        });
+    }
+
     public function employee()
     {
         return $this->belongsTo(Employee::class, 'employee_id');

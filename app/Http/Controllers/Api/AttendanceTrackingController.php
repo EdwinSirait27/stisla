@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\Concerns\VerifiesMobileAttendance;
 use App\Http\Controllers\Controller;
 use App\Models\AttendanceLocationEvent;
 use App\Models\AttendanceLog;
+use App\Models\AttendancePoint;
 use App\Models\Employee;
 use App\Models\Stores;
 use Carbon\Carbon;
@@ -14,12 +15,19 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Validator;
 
 /**
- * Pelacakan lokasi selama jam kerja untuk karyawan store_bound (antara check-in dan check-out).
+ * Pelacakan lokasi selama jam kerja (antara check-in dan check-out) untuk karyawan:
+ * - store_bound       : radius store tempat check-in;
+ * - location_flexible : radius titik absen (Attendance Mobile Setting) tempat check-in.
  *
- * Aplikasi mengirim posisi dari pelacakan latar belakang. Setiap kali posisi keluar dari radius store
- * tempat check-in, satu AttendanceLocationEvent dibuka dan aplikasi meminta alasan ("Anda meninggalkan
- * lokasi kerja"). Event ditutup saat posisi kembali ke radius atau saat check-out; kalau alasan belum
- * diisi, tersimpan "Tanpa keterangan" (reason_source = auto).
+ * Aplikasi mengirim posisi dari pelacakan latar belakang. Setiap kali posisi keluar dari radius lokasi
+ * check-in, satu AttendanceLocationEvent dibuka dan respons berisi new_exit = true. Aplikasi lalu
+ * menampilkan notifikasi lokal "Anda meninggalkan lokasi kerja"; diketuk → form alasan (event_id).
+ * Notifikasi sengaja dibuat di HP, bukan push dari server: HP yang mengirim posisi itulah yang perlu
+ * diberi tahu, langsung tanpa menunggu queue / Expo, dan tidak muncul dua kali.
+ * Event ditutup saat posisi kembali ke radius atau saat check-out; kalau alasan belum diisi, tersimpan
+ * "Tanpa keterangan" (reason_source = auto).
+ *
+ * Respons memakai kunci "store" untuk lokasi yang dipakai (store atau titik absen); "kind" membedakannya.
  *
  * Mencegah salah deteksi di tepi radius: keluar dihitung kalau jarak > radius + toleransi akurasi GPS
  * (min 25 m, maks 100 m); kembali dihitung kalau jarak <= radius. Posisi dengan akurasi > 150 m diabaikan.
@@ -49,21 +57,40 @@ class AttendanceTrackingController extends Controller
             ->first();
     }
 
-    /** [checkin, store, alasan tidak dilacak]. */
+    /** attendance_type yang dilacak radiusnya selama jam kerja. */
+    public const TRACKED_TYPES = [Employee::ATTENDANCE_STORE_BOUND, Employee::ATTENDANCE_LOCATION_FLEXIBLE];
+
+    /**
+     * [checkin, lokasi, alasan tidak dilacak]. Lokasi = store (store_bound) atau titik absen
+     * (location_flexible) tempat check-in: ['kind','id','name','latitude','longitude','radius'].
+     */
     private function context(Employee $employee): array
     {
-        if (($employee->attendance_type ?: Employee::ATTENDANCE_STORE_BOUND) !== Employee::ATTENDANCE_STORE_BOUND) {
-            return [null, null, 'NOT_STORE_BOUND'];
+        $type = $employee->attendance_type ?: Employee::ATTENDANCE_STORE_BOUND;
+        if (!in_array($type, self::TRACKED_TYPES, true)) {
+            return [null, null, 'NOT_STORE_BOUND']; // kode lama dipertahankan untuk aplikasi versi lama
         }
         $checkin = $this->openCheckin($employee);
         if (!$checkin) {
             return [null, null, 'NOT_CHECKED_IN'];
         }
-        $store = Stores::find($checkin->store_id);
-        if (!$store || $store->latitude === null || $store->longitude === null || !$store->geofence_radius) {
-            return [$checkin, null, 'STORE_LOCATION_MISSING'];
+
+        $site = null;
+        if ($type === Employee::ATTENDANCE_LOCATION_FLEXIBLE) {
+            $point = $checkin->attendance_point_id ? AttendancePoint::find($checkin->attendance_point_id) : null;
+            if ($point && $point->latitude !== null && $point->longitude !== null && $point->radius) {
+                $site = ['kind' => 'attendance_point', 'id' => $point->id, 'name' => $point->name,
+                    'latitude' => (float) $point->latitude, 'longitude' => (float) $point->longitude, 'radius' => (int) $point->radius];
+            }
+        } else {
+            $store = $checkin->store_id ? Stores::find($checkin->store_id) : null;
+            if ($store && $store->latitude !== null && $store->longitude !== null && $store->geofence_radius) {
+                $site = ['kind' => 'store', 'id' => $store->id, 'name' => $store->name,
+                    'latitude' => (float) $store->latitude, 'longitude' => (float) $store->longitude, 'radius' => (int) $store->geofence_radius];
+            }
         }
-        return [$checkin, $store, null];
+
+        return $site ? [$checkin, $site, null] : [$checkin, null, 'STORE_LOCATION_MISSING'];
     }
 
     private function state(Employee $employee, ?bool $newExit = null): array
@@ -81,11 +108,7 @@ class AttendanceTrackingController extends Controller
             'work_date'  => $checkin ? Carbon::parse($checkin->work_date)->toDateString() : null,
             'session'    => $checkin ? (int) $checkin->session : null,
             'checkin_at' => $checkin?->logged_at,
-            'store'      => $store ? [
-                'id' => $store->id, 'name' => $store->name,
-                'latitude' => (float) $store->latitude, 'longitude' => (float) $store->longitude,
-                'radius' => (int) $store->geofence_radius,
-            ] : null,
+            'store'      => $store,
             'is_outside' => (bool) $open,
             'open_event' => $open?->toApi(),
             'events'     => $events->map->toApi()->values(),
@@ -141,7 +164,7 @@ class AttendanceTrackingController extends Controller
 
         $newExit = false;
         try {
-            $radius = (float) $store->geofence_radius;
+            $radius = (float) $store['radius'];
             $open = AttendanceLocationEvent::where('attendance_log_id', $checkin->id)->whereNull('ended_at')->first();
             $points = collect($request->input('locations'))
                 ->map(function ($p) use ($checkin) {
@@ -159,13 +182,15 @@ class AttendanceTrackingController extends Controller
 
                 $lat = (float) $p['latitude'];
                 $lng = (float) $p['longitude'];
-                $distance = (float) $this->calculateDistance($lat, $lng, (float) $store->latitude, (float) $store->longitude);
+                $distance = (float) $this->calculateDistance($lat, $lng, $store['latitude'], $store['longitude']);
                 $mock = filter_var($p['is_mock'] ?? false, FILTER_VALIDATE_BOOLEAN);
                 $buffer = min(self::MAX_BUFFER, max(self::MIN_BUFFER, $accuracy ?? self::MIN_BUFFER));
 
                 if (!$open && $distance > $radius + $buffer) {
                     $open = AttendanceLocationEvent::create([
-                        'employee_id' => $employee->id, 'attendance_log_id' => $checkin->id, 'store_id' => $store->id,
+                        'employee_id' => $employee->id, 'attendance_log_id' => $checkin->id,
+                        'store_id' => $store['kind'] === 'store' ? $store['id'] : null,
+                        'attendance_point_id' => $store['kind'] === 'attendance_point' ? $store['id'] : null,
                         'work_date' => $checkin->work_date, 'session' => $checkin->session,
                         'left_at' => $p['at'], 'left_latitude' => $lat, 'left_longitude' => $lng,
                         'left_distance' => round($distance, 2), 'left_accuracy' => $accuracy, 'max_distance' => round($distance, 2),

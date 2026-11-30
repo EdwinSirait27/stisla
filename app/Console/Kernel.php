@@ -46,8 +46,13 @@ class Kernel extends ConsoleKernel
             ->everyFiveMinutes();
         $schedule->command('sync:primary-store')
             ->everyFiveMinutes();
+        // Notifikasi push mobile: reminder absen / lembur 5 menit sebelumnya, tidak absen, pengumuman baru
         $schedule->command('attendance:send-reminder')
-            ->everyFifteenMinutes()
+            ->everyMinute()
+            ->timezone('Asia/Makassar')
+            ->withoutOverlapping(5);
+        $schedule->command('model:prune', ['--model' => [\App\Models\PushNotificationLog::class]])
+            ->dailyAt('03:30')
             ->timezone('Asia/Makassar');
         $schedule->command('contracts:expire')
             ->dailyAt('00:10')

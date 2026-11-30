@@ -6,7 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 use Ramsey\Uuid\Uuid;
 
 /**
- * Satu kali karyawan store_bound keluar dari radius store selama jam kerja (antara check-in & check-out).
+ * Satu kali karyawan keluar dari radius lokasi kerja selama jam kerja (antara check-in & check-out):
+ * store (store_bound, store_id) atau titik absen (location_flexible, attendance_point_id).
  * Dibuat & ditutup oleh Api\AttendanceTrackingController; ditutup juga saat check-out.
  */
 class AttendanceLocationEvent extends Model
@@ -18,7 +19,7 @@ class AttendanceLocationEvent extends Model
     public const NO_REASON = 'Tanpa keterangan';
 
     protected $fillable = [
-        'employee_id', 'attendance_log_id', 'store_id', 'work_date', 'session',
+        'employee_id', 'attendance_log_id', 'store_id', 'attendance_point_id', 'work_date', 'session',
         'left_at', 'left_latitude', 'left_longitude', 'left_distance', 'left_accuracy',
         'ended_at', 'ended_by', 'return_latitude', 'return_longitude', 'return_distance', 'max_distance',
         'reason', 'reason_source', 'reason_at', 'is_mock_location', 'device_id',
@@ -41,6 +42,7 @@ class AttendanceLocationEvent extends Model
     public function employee()      { return $this->belongsTo(Employee::class, 'employee_id', 'id'); }
     public function attendanceLog() { return $this->belongsTo(AttendanceLog::class, 'attendance_log_id', 'id'); }
     public function store()         { return $this->belongsTo(Stores::class, 'store_id', 'id'); }
+    public function attendancePoint() { return $this->belongsTo(AttendancePoint::class, 'attendance_point_id', 'id'); }
 
     /** Tutup event: alasan kosong menjadi "Tanpa keterangan" (otomatis). */
     public function close(string $by, $at, ?float $lat = null, ?float $lng = null, ?float $distance = null): void

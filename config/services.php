@@ -45,6 +45,13 @@ return [
 'api_keys' => [
       'formrequest' => env('API_KEY_FORMREQUEST'),
   ],
+// Expo Push API (App\Services\PushNotifier). Token hanya perlu kalau "Enhanced push security" aktif di Expo.
+'expo' => [
+    'access_token' => env('EXPO_ACCESS_TOKEN'),
+    // Kirim channelId Android (attendance / announcements). Aktifkan hanya setelah build aplikasi yang
+    // membuat channel itu terpasang di semua HP; channel yang belum ada membuat notifikasi tidak tampil.
+    'channels' => (bool) env('EXPO_PUSH_CHANNELS', false),
+],
 
 
 

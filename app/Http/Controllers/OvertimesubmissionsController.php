@@ -8,6 +8,7 @@ use App\Models\Payroll;
 use App\Models\User;
 use App\Models\Toilbalances;
 use App\Models\ToilSetting;
+use App\Services\PushNotifier;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -232,6 +233,8 @@ if (!empty($invalidIds)) {
 
             DB::commit();
 
+            $this->notifyAssigned($validated, $dates, $manager);
+
             return response()->json([
                 'success' => true,
                 'message' => 'Berhasil assign overtime untuk ' . count($validated['employee_ids']) . ' karyawan × ' . count($dates) . " hari ({$created} record, {$validated['total_hours']} jam/hari).",
@@ -326,6 +329,10 @@ if (!empty($invalidIds)) {
             }
 
             DB::commit();
+
+            if ($submission->wasChanged(['date', 'start_time', 'end_time'])) {
+                $this->notifyOvertime($submission, 'overtime_changed', 'Jadwal lembur Anda diubah');
+            }
             return response()->json(['success' => true, 'message' => 'Assignment berhasil di-update.']);
         } catch (\Exception $e) {
             DB::rollBack();
@@ -367,6 +374,7 @@ if (!empty($invalidIds)) {
             }
             $submission->update(['status' => 'Rejected']);
             DB::commit();
+            $this->notifyOvertime($submission, 'overtime_cancelled', 'Lembur Anda dibatalkan');
             return response()->json(['success' => true, 'message' => 'Assignment berhasil di-cancel.']);
         } catch (\Exception $e) {
             DB::rollBack();
@@ -416,6 +424,41 @@ if (!empty($invalidIds)) {
     // ════════════════════════════════════════════════════════════════
     //   PRIVATE METHODS
     // ════════════════════════════════════════════════════════════════
+
+    /** Push ke karyawan yang baru diberi lembur (satu notifikasi per penugasan, berapa pun harinya). */
+    private function notifyAssigned(array $validated, array $dates, Employee $manager): void
+    {
+        $first = Carbon::parse(reset($dates))->locale('id');
+        $last  = Carbon::parse(end($dates))->locale('id');
+        if ($last->lt(today())) return; // lembur susulan untuk tanggal yang sudah lewat tidak perlu diberitahukan
+        $when  = count($dates) === 1
+            ? $first->translatedFormat('l, j F Y')
+            : $first->translatedFormat('j M') . ' – ' . $last->translatedFormat('j M Y') . ' (' . count($dates) . ' hari)';
+        $comp  = $validated['compensation_type'] === 'Toil' ? 'TOIL' : 'Cash';
+
+        PushNotifier::queue(
+            $validated['employee_ids'],
+            'overtime_assigned',
+            'overtime-assign:' . now()->format('YmdHis') . ':' . $manager->id . ':' . substr(md5(json_encode([$dates, $validated['start_time']])), 0, 8),
+            'Anda mendapat jadwal lembur',
+            "{$when}, {$validated['start_time']}–{$validated['end_time']} ({$validated['total_hours']} jam, {$comp}) dari {$manager->employee_name}. Absen lembur lewat aplikasi.",
+            ['date_from' => $first->toDateString(), 'date_to' => $last->toDateString()]
+        );
+    }
+
+    /** Push perubahan / pembatalan satu lembur ke karyawannya. */
+    private function notifyOvertime(Overtimesubmissions $ot, string $type, string $title): void
+    {
+        if (Carbon::parse($ot->date)->lt(today())) return;
+        $when = Carbon::parse($ot->date)->locale('id')->translatedFormat('l, j F Y');
+        $time = $ot->start_time && $ot->end_time ? ', ' . substr($ot->start_time, 0, 5) . '–' . substr($ot->end_time, 0, 5) : '';
+        $body = $type === 'overtime_cancelled'
+            ? "Lembur {$when}{$time} dibatalkan."
+            : "Jadwal lembur sekarang: {$when}{$time} ({$ot->total_hours} jam).";
+
+        PushNotifier::queue([$ot->employee_id], $type, "{$type}:{$ot->id}:" . now()->format('YmdHis'), $title, $body,
+            ['overtime_submission_id' => $ot->id, 'date' => Carbon::parse($ot->date)->toDateString()]);
+    }
 
     /**
      * Range periode payroll berjalan: 26 bulan lalu – 25 bulan ini
