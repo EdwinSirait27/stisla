@@ -88,6 +88,7 @@ class RosterController extends Controller
         $badgeClass = '';
         $badgeName  = '+';
         $badgeTime  = '';
+        $badgeRest  = '';
         $cellType   = 'empty';
 
         if ($roster) {
@@ -119,6 +120,7 @@ class RosterController extends Controller
                 $badgeClass = 'r-badge r-work';
                 $badgeName  = $roster->shift->shift_name;
                 $badgeTime  = $roster->shift->time_label;
+                $badgeRest  = $roster->shift->rest_label;
                 $cellType   = 'work';
             } else {
                 $badgeClass = 'r-badge r-work';
@@ -135,6 +137,7 @@ class RosterController extends Controller
             'badge_class' => $badgeClass,
             'badge_name'  => $badgeName,
             'badge_time'  => $badgeTime,
+            'badge_rest'  => $badgeRest,
             'cell_type'   => $cellType,
             'has_roster'  => (bool) $roster,
             'is_weekend'  => $isWeekend,
@@ -183,6 +186,62 @@ class RosterController extends Controller
         $user = auth()->user();
         return $user->hasPermissionTo('ManageRosterSPVManager')
             && !$user->hasPermissionTo('ManageRoster');
+    }
+
+    /**
+     * Store utama per karyawan: [employee_id => ['store_id' => ..., 'store_name' => ..., 'name' => ...]].
+     * Pivot employee_stores yang is_primary, dengan cadangan kolom employees_tables.store_id.
+     */
+    private function primaryStoreMap(array $employeeIds): array
+    {
+        if (!$employeeIds) return [];
+
+        return DB::table('employees_tables as e')
+            ->leftJoin('employee_stores as es', fn($j) => $j->on('es.employee_id', '=', 'e.id')->where('es.is_primary', 1))
+            ->leftJoin('stores_tables as s', 's.id', '=', DB::raw('COALESCE(es.store_id, e.store_id)'))
+            ->whereIn('e.id', $employeeIds)
+            ->get(['e.id', 'e.employee_name', DB::raw('COALESCE(es.store_id, e.store_id) as store_id'), 's.name as store_name'])
+            ->mapWithKeys(fn($r) => [$r->id => ['store_id' => $r->store_id, 'store_name' => $r->store_name, 'name' => $r->employee_name]])
+            ->all();
+    }
+
+    /**
+     * Store yang rosternya boleh diproses dari konteks ini. null = tanpa batasan.
+     * - store dipilih  : hanya store itu (SPV: hanya kalau store itu miliknya)
+     * - All Location   : SPV → semua store miliknya; HR (ManageRoster) → tanpa batasan
+     */
+    private function processableStoreIds(?string $storeId): ?array
+    {
+        if ($this->isSPVOnly()) {
+            $mine = $this->userStoreIds(auth()->user());
+            return $storeId ? array_values(array_intersect([$storeId], $mine)) : $mine;
+        }
+
+        return $storeId ? [$storeId] : null;
+    }
+
+    /**
+     * Karyawan yang punya lebih dari satu store hanya diproses dari roster store UTAMA-nya.
+     * Di store lain ia tetap tampil, tapi jadwalnya tidak bisa diubah dari sana.
+     * Mengembalikan response 403 kalau ada karyawan yang bukan milik store ini, selain itu null.
+     */
+    private function denyNonPrimaryStore(Request $request, array $employeeIds): ?\Illuminate\Http\JsonResponse
+    {
+        $allowed = $this->processableStoreIds($request->input('store_id') ?: null);
+        if ($allowed === null) return null;
+
+        $blocked = collect($this->primaryStoreMap(array_values(array_unique($employeeIds))))
+            ->filter(fn($p) => !$p['store_id'] || !in_array($p['store_id'], $allowed, true));
+        if ($blocked->isEmpty()) return null;
+
+        $names = $blocked->take(5)->map(fn($p) => $p['name'] . ' (store utama: ' . ($p['store_name'] ?? 'belum diatur') . ')')->implode(', ');
+        $more  = $blocked->count() > 5 ? ' dan ' . ($blocked->count() - 5) . ' lainnya' : '';
+
+        return response()->json([
+            'success'             => false,
+            'message'             => "Jadwal {$names}{$more} hanya bisa diproses dari roster store utamanya. Di store ini karyawan tersebut hanya ditampilkan.",
+            'locked_employee_ids' => $blocked->keys()->values(),
+        ], 403);
     }
 
     /** Jendela SPV/manager mengubah roster; diatur di halaman Pengaturan roster (RosterSettingController). */
@@ -306,9 +365,9 @@ if ($hasStore) {
         'department' => fn($q) => $q->wherePivot('is_primary', true),
         'rosters'    => fn($q) => $q
             ->whereBetween('date', [$startDate, $endDate])
-            ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end'),
+            ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end'),
     ])
-        ->select('id', 'employee_name', 'status_employee', 'status', 'company_id')
+        ->select('id', 'employee_name', 'status_employee', 'status', 'company_id', 'store_id')
         ->whereNull('deleted_at')
         ->orderBy('employee_name');
 
@@ -376,6 +435,20 @@ if ($hasStore) {
     }
 
     $employees = $employeeQuery->get();
+
+    // ── Hanya karyawan yang store UTAMA-nya di sini yang bisa diproses; sisanya tampil saja ──
+    $processable = $this->processableStoreIds($storeId ?: null);
+    $storeNames  = $stores->pluck('name', 'id');
+    foreach ($employees as $employee) {
+        $primary   = $employee->store->first();
+        $primaryId = $primary?->id ?? $employee->store_id;
+        $employee->primary_store_name = $primary?->name ?? $storeNames[$primaryId] ?? null;
+        $employee->roster_locked = ($canManageAll || $canManageSPV)
+            && $processable !== null && (!$primaryId || !in_array($primaryId, $processable, true));
+        $employee->roster_lock_note = !$employee->roster_locked ? null : ($primaryId
+            ? "Store utama {$employee->primary_store_name}. Jadwalnya diisi dari roster {$employee->primary_store_name}."
+            : 'Store utama belum diatur di data karyawan, jadi jadwalnya belum bisa diproses.');
+    }
 
     // ── Shifts — handle All Location ──
     if ($storeId) {
@@ -510,6 +583,10 @@ if ($hasStore) {
 
         if ($request->day_type === 'TOIL Off') {
             return $this->toilOffNotAssignableResponse();
+        }
+
+        if ($deny = $this->denyNonPrimaryStore($request, [$request->employee_id])) {
+            return $deny;
         }
 
         $employee = Employee::with(['store' => fn($q) => $q->wherePivot('is_primary', true)])
@@ -692,6 +769,10 @@ if ($hasStore) {
             'date'        => 'required|date',
         ]);
 
+        if ($deny = $this->denyNonPrimaryStore($request, [$request->employee_id])) {
+            return $deny;
+        }
+
         $toilApproved = ToilLeaveRequests::where('employee_id', $request->employee_id)
             ->whereDate('leave_date', $request->date)
             ->where('status', 'Approved')
@@ -753,6 +834,10 @@ if ($hasStore) {
             'start_date'     => 'required|date',
             'end_date'       => 'required|date|after_or_equal:start_date',
         ]);
+
+        if ($deny = $this->denyNonPrimaryStore($request, $request->employee_ids)) {
+            return $deny;
+        }
 
         $toilApprovedMap = $this->getToilApprovedDatesMap(
             $request->employee_ids,
@@ -1010,6 +1095,10 @@ if ($hasStore) {
 
         if ($request->day_type === 'TOIL Off') {
             return $this->toilOffNotAssignableResponse();
+        }
+
+        if ($deny = $this->denyNonPrimaryStore($request, $request->employee_ids)) {
+            return $deny;
         }
 
         $employees = Employee::with('store:id,name')
@@ -1588,7 +1677,7 @@ if ($hasStore) {
             'employee:id,employee_name,status_employee',
             'employee.department' => fn($q) => $q->wherePivot('is_primary', true),
             'employee.position'   => fn($q) => $q->wherePivot('is_primary', true),
-            'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end',
+            'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end',
         ])
             ->whereBetween('date', [$request->start_date, $request->end_date])
             ->whereHas('employee', function ($q) use ($request, $myEmployee, $canManageAll, $canManageSPV, $canViewOwn) {

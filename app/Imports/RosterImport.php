@@ -452,7 +452,7 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
             if ($pengenal === '') continue;
  
             $employee = Employee::where('employee_pengenal', $pengenal)
-                ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId))
+                ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId)->where('employee_stores.is_primary', true))
                 ->whereIn('status', ['Active', 'On Leave', 'Pending'])
                 ->first();
  
@@ -498,13 +498,20 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
             $pengenal = trim((string)($row[0] ?? ''));
             if ($pengenal === '') continue;
  
+            // Hanya karyawan yang store UTAMA-nya store ini; multi-store diproses dari store utamanya
             $employee = Employee::where('employee_pengenal', $pengenal)
-                ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId))
+                ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId)->where('employee_stores.is_primary', true))
                 ->whereIn('status', ['Active', 'On Leave', 'Pending'])
                 ->first();
  
             if (!$employee) {
-                $this->errors[] = "Pengenal '{$pengenal}' tidak ditemukan di store ini.";
+                $other = Employee::where('employee_pengenal', $pengenal)
+                    ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId))
+                    ->with(['store' => fn($q) => $q->wherePivot('is_primary', true)])
+                    ->first();
+                $this->errors[] = $other
+                    ? "{$other->employee_name} dilewati: store utamanya " . ($other->store->first()?->name ?? 'belum diatur') . ", jadwalnya diisi dari roster store itu."
+                    : "Pengenal '{$pengenal}' tidak ditemukan di store ini.";
                 continue;
             }
  

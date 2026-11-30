@@ -182,7 +182,8 @@ class RosterTemplateSheet implements WithEvents, WithTitle
     ])
     ->whereNull('deleted_at')
     ->whereIn('status', ['Active', 'On Leave', 'Pending'])
-    ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId));
+    // Hanya karyawan yang store UTAMA-nya store ini (multi-store diisi dari store utamanya)
+    ->whereHas('store', fn($q) => $q->where('stores_tables.id', $this->storeId)->where('employee_stores.is_primary', true));
 
 if (!$this->canManageAll) {
     // SPV: filter department + bawahan

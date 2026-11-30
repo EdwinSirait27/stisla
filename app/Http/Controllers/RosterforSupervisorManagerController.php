@@ -79,7 +79,7 @@ class RosterforSupervisorManagerController extends Controller
     //             'department:id,department_name',
     //             'rosters' => fn($q) => $q
     //                 ->whereBetween('date', [$startDate, $endDate])
-    //                 ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end'),
+    //                 ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end'),
     //         ])
     //             ->select('id', 'employee_name', 'store_id', 'status_employee', 'status','company_id','department_id','position_id') 
     //             ->whereNull('deleted_at')
@@ -154,7 +154,7 @@ class RosterforSupervisorManagerController extends Controller
             'department:id,department_name',
             'rosters' => fn($q) => $q
                 ->whereBetween('date', [$startDate, $endDate])
-                ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end'),
+                ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end'),
         ])
         ->select('id', 'employee_name', 'store_id', 'status_employee', 'status', 'company_id', 'department_id', 'position_id')
         ->whereNull('deleted_at')

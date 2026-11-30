@@ -233,7 +233,7 @@ class SendAttendanceReminder extends Command
         $rosters = Roster::whereDate('date', $today)
             ->where('day_type', 'Work')
             ->whereNotNull('shift_id')
-            ->with(['employee:id,employee_name,attendance_type', 'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end'])
+            ->with(['employee:id,employee_name,attendance_type', 'shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end'])
             ->get()
             // Karyawan exempt tidak wajib absen, jangan diingatkan
             ->reject(fn($r) => $r->employee?->isAttendanceExempt());

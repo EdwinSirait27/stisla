@@ -45,7 +45,7 @@ class AttendanceLog extends Model
     }
 
     protected $fillable = [
-        'employee_id', 'store_id', 'type', 'session', 'latitude', 'longitude',
+        'employee_id', 'store_id', 'attendance_point_id', 'type', 'session', 'latitude', 'longitude',
         'distance_from_store', 'is_within_geofence', 'is_mock_location',
         'photo_path', 'liveness_score', 'liveness_passed',
         'device_id', 'status', 'flag_reason', 'logged_at', 'work_date',
@@ -87,5 +87,11 @@ class AttendanceLog extends Model
     public function store()
     {
         return $this->belongsTo(Stores::class, 'store_id', 'id');
+    }
+
+    /** Titik absen (Attendance Mobile Setting) untuk karyawan location_flexible. */
+    public function attendancePoint()
+    {
+        return $this->belongsTo(AttendancePoint::class, 'attendance_point_id', 'id');
     }
 }

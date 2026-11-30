@@ -1,748 +1,258 @@
 <!DOCTYPE html>
 <html lang="id">
+{{--
+    PDF Surat Keputusan (DomPDF). Satu salinan per karyawan (gaji bersifat pribadi), masing-masing mulai di halaman baru.
+    Susunan baku SK: kop, judul + nomor + "tentang", Menimbang (a, b, c), Mengingat (1, 2, 3), MEMUTUSKAN,
+    Menetapkan, KESATU (karyawan + tabel perubahan sebelumnya → menjadi + masa berlaku), KEDUA dst. (isi keputusan),
+    ditetapkan di / pada tanggal, lalu tanda tangan pengaju dan approver berurutan.
+    Variabel: $skLetter, $signers, $names (positions, departments, stores, gradings, groups), $previousPay, $logo
+--}}
+@php
+    $sk = $skLetter;
+    $type = $sk->sktype;
+    $company = $sk->company;
+    $tgl = fn($d) => $d ? \Carbon\Carbon::parse($d)->locale('id')->translatedFormat('j F Y') : '-';
+    $rp = fn($v) => $v === null ? '-' : 'Rp' . number_format((float) $v, 0, ',', '.');
+    $isDraft = !$sk->isFinal();
+    $isTermination = $type?->categories === 'Termination';
+    $ordinals = ['KESATU', 'KEDUA', 'KETIGA', 'KEEMPAT', 'KELIMA', 'KEENAM', 'KETUJUH', 'KEDELAPAN', 'KESEMBILAN', 'KESEPULUH',
+                 'KESEBELAS', 'KEDUA BELAS', 'KETIGA BELAS', 'KEEMPAT BELAS', 'KELIMA BELAS'];
+    $ordinal = fn($i) => $ordinals[$i] ?? 'KE-' . ($i + 1);
+    $letters = range('a', 'z');
+    $menetapkan = trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li)\s*/?>#i', "\n", (string) $sk->menetapkan_text)), ENT_QUOTES));
+    $name = fn($map, $id) => $id ? ($names[$map][$id] ?? '-') : '-';
+    // Salinan per karyawan; SK tanpa karyawan tetap dicetak satu kali
+    $copies = $sk->employees->isNotEmpty() ? $sk->employees->sortBy('employee_name')->values() : collect([null]);
+    // Sampai 4 penanda tangan dalam satu baris; lebih dari itu 3 per baris
+    $signCols = $signers->count() <= 4 ? max(1, $signers->count()) : 3;
+    $signerRows = $signers->chunk($signCols);
+    $decidedOn = $sk->isFinal() ? $tgl($sk->completed_at) : '...........................';
+@endphp
 
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
-    <title>{{ $skLetter->sk_number }}</title>
+    <title>SK {{ $sk->sk_number }}</title>
     <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
+        /* Hallmark · shape: print decree (DomPDF) · genre: editorial · theme: letterhead, shared with the offering letter PDF
+         * paper: #ffffff · ink: #111111 · rule: #000000 / #999999 · display: Times New Roman · body: Times New Roman
+         * signature: each employee's copy reads like a real decree: considerations, the decision, and one ruled table of what changes from what to what, closed by every signer in order
+         * states: draft (watermark + blank date), approved, signer pending, no signature image, no logo, no employees, termination
+         * Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: H, the old PDF paged by estimated heights and listed only pay; answered by natural flow, KESATU/KEDUA ordinals and a before/after table */
+        /* DomPDF: margin halaman dibaca dari html; kop diulang di setiap halaman lewat position: fixed di area margin atas */
+        @page { margin: 44mm 18mm 20mm 18mm; }
+        html { margin: 44mm 18mm 20mm 18mm; }
+        body, div, p, ul, li, table, td, th { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Times New Roman', Times, serif; font-size: 11pt; line-height: 1.45; color: #111; }
 
-        body {
-            font-family: 'Times New Roman', Times, serif;
-            font-size: 11pt;
-            color: #000;
-            background: #fff;
-        }
+        .wm-draft { position: fixed; top: 38%; left: 0; right: 0; text-align: center; z-index: -1;
+            font-size: 100pt; font-weight: bold; color: #c00; opacity: 0.08; transform: rotate(-30deg); }
 
-        /* ── Setiap halaman fisik (page break) ── */
-        .sk-physical-page {
-            padding: 12mm 15mm 12mm 15mm;
-            position: relative;
-            overflow: hidden;
-            page-break-after: always;
-            page-break-inside: avoid;
-            min-height: 270mm;
-        }
+        .kop { position: fixed; top: -34mm; left: 0; right: 0; height: 27mm; border-bottom: 3px double #000; padding-bottom: 6px; }
+        .kop table { width: 100%; border-collapse: collapse; }
+        .kop-logo { width: 90px; vertical-align: middle; text-align: center; }
+        .kop-logo img { max-height: 68px; max-width: 90px; }
+        .kop-text { vertical-align: middle; text-align: center; padding: 0 8px; }
+        .kop-company { font-size: 15pt; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        .kop-sub { font-size: 10pt; font-weight: bold; margin-top: 1px; }
+        .kop-address { font-size: 8.5pt; margin-top: 3px; line-height: 1.35; }
+        .kop-spacer { width: 90px; }
 
-        .sk-physical-page:last-child {
-            page-break-after: avoid;
-        }
+        .foot { position: fixed; bottom: -12mm; left: 0; right: 0; border-top: 1px solid #999; padding-top: 3px; font-size: 7.5pt; color: #555; }
+        .foot table { width: 100%; border-collapse: collapse; }
+        .foot .r { text-align: right; }
+        .pagenum:before { content: counter(page); }
 
-        /* ── Watermark logo ── */
-        .watermark-logo {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            opacity: 0.07;
-            pointer-events: none;
-            z-index: 0;
-        }
+        .copy-next { page-break-before: always; }
 
-        .watermark-logo img {
-            max-height: 350px;
-            max-width: 380px;
-            object-fit: contain;
-        }
+        .title { text-align: center; }
+        .title .t1 { font-size: 13pt; font-weight: bold; text-transform: uppercase; text-decoration: underline; }
+        .title .t2 { font-size: 10.5pt; margin-top: 1px; }
+        .title .t3 { font-size: 10.5pt; margin-top: 6px; }
+        .title .t4 { font-size: 11pt; font-weight: bold; text-transform: uppercase; margin-top: 1px; }
+        .for { text-align: center; font-size: 9.5pt; color: #444; margin-top: 4px; }
 
-        /* ── Watermark CONFIDENTIAL ── */
-        .watermark-confidential {
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: 0;
-            pointer-events: none;
-            overflow: hidden;
-        }
+        /* Bagian label kiri ("Menimbang", "KESATU") dengan isi di kanan */
+        .part { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        .part > tbody > tr > td { vertical-align: top; padding: 0; }
+        .part .lbl { width: 92px; font-weight: bold; }
+        .part .sep { width: 12px; }
+        .items { width: 100%; border-collapse: collapse; }
+        .items td { vertical-align: top; padding: 0 0 3px 0; text-align: justify; }
+        .items td.n { width: 20px; text-align: left; }
 
-        .watermark-confidential span {
-            position: absolute;
-            font-size: 16pt;
-            font-weight: bold;
-            color: #888;
-            opacity: 0.15;
-            transform: rotate(-35deg);
-            white-space: nowrap;
-            letter-spacing: 3px;
-            text-transform: uppercase;
-            font-family: 'Times New Roman', Times, serif;
-        }
+        .decide { text-align: center; font-weight: bold; letter-spacing: 3px; margin: 14px 0 2px; }
 
-        /* Konten di atas semua watermark */
-        .sk-physical-page>*:not(.watermark-logo):not(.watermark-confidential) {
-            position: relative;
-            z-index: 1;
-        }
+        /* Identitas karyawan + tabel perubahan */
+        .kv { width: 100%; border-collapse: collapse; margin: 2px 0 6px; }
+        .kv td { vertical-align: top; padding: 1px 0; }
+        .kv .k { width: 30%; }
+        .kv .s { width: 3%; }
+        .chg { width: 100%; border-collapse: collapse; border: 1px solid #000; font-size: 10pt; margin: 2px 0 6px; page-break-inside: avoid; }
+        .chg th, .chg td { padding: 3.5px 7px; vertical-align: top; border: 1px solid #999; text-align: left; }
+        .chg thead th { background: #e9e9e9; border-bottom: 1px solid #000; font-weight: bold; }
+        .chg .u { width: 38%; }
+        .chg .to { font-weight: bold; }
+        .chg .amt { text-align: right; white-space: nowrap; }
+        .chg tr.group td { background: #f4f4f4; font-weight: bold; font-size: 9.5pt; }
+        .muted { color: #555; font-size: 10pt; }
 
-        /* ── Kop Surat ── */
-        .kop {
-            width: 100%;
-            border-bottom: 3px double #000;
-            padding-bottom: 8px;
-            margin-bottom: 12px;
-        }
+        .closing { page-break-inside: avoid; }
+        .placed { width: 100%; border-collapse: collapse; margin-top: 14px; }
+        .placed td { padding: 0; vertical-align: top; }
+        .placed .k { width: 92px; }
+        .placed .s { width: 12px; }
 
-        .kop-inner {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        .kop-logo {
-            width: 75px;
-            text-align: center;
-            vertical-align: middle;
-        }
-
-        .kop-logo img {
-            max-height: 80px;
-            max-width: 110px;
-            object-fit: contain;
-            display: block;
-        }
-
-        .kop-text {
-            text-align: center;
-            vertical-align: middle;
-            padding: 0 8px;
-        }
-
-        .kop-company {
-            font-size: 15pt;
-            font-weight: bold;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-        }
-
-        .kop-address {
-            font-size: 8.5pt;
-            color: #222;
-            margin-top: 3px;
-            line-height: 1.4;
-        }
-
-        .kop-contact {
-            font-size: 11px;
-            margin-top: 2px;
-        }
-
-        /* ── Kop lanjutan (halaman 2+) — identik dengan halaman pertama ── */
-
-        /* ── Label lanjutan ── */
-        .continuation-label {
-            font-size: 9.5pt;
-            font-style: italic;
-            color: #444;
-            text-align: right;
-            margin-bottom: 6px;
-        }
-
-        /* ── Page number ── */
-        .page-number {
-            font-size: 9pt;
-            color: #555;
-            text-align: center;
-            margin-bottom: 6px;
-        }
-
-        /* ── Judul ── */
-        .sk-title {
-            text-align: center;
-            margin: 14px 0 4px 0;
-        }
-
-        .sk-title-text {
-            font-size: 13pt;
-            font-weight: bold;
-            text-transform: uppercase;
-            text-decoration: underline;
-        }
-
-        .sk-subtitle {
-            font-size: 11pt;
-            font-weight: bold;
-            text-align: center;
-            margin-bottom: 4px;
-        }
-
-        .sk-number {
-            text-align: center;
-            font-size: 10.5pt;
-            margin-bottom: 12px;
-        }
-
-        /* ── Divider ── */
-        .divider-single {
-            border: none;
-            border-top: 1px solid #000;
-            margin: 8px 0;
-        }
-
-        /* ── Section label ── */
-        .sk-label {
-            font-weight: bold;
-            font-size: 10.5pt;
-            margin: 10px 0 6px 0;
-            display: block;
-        }
-
-        /* ── List menimbang/mengingat/keputusan ── */
-        .sk-list {
-            width: 100%;
-            border-collapse: collapse;
-            margin-bottom: 4px;
-        }
-
-        .sk-list td {
-            vertical-align: top;
-            padding: 2px 0;
-            font-size: 10.5pt;
-            line-height: 1.5;
-        }
-
-        .sk-list td.num {
-            width: 22px;
-            white-space: nowrap;
-        }
-
-        /* ── Menetapkan ── */
-        .sk-menetapkan {
-            font-size: 10.5pt;
-            line-height: 1.6;
-            margin: 4px 0 8px 0;
-        }
-
-        /* ── Data karyawan ── */
-        .emp-table {
-            width: 100%;
-            border-collapse: collapse;
-            margin: 6px 0 10px 0;
-        }
-
-        .emp-table td {
-            padding: 3px 0;
-            vertical-align: top;
-            font-size: 10.5pt;
-            line-height: 1.5;
-        }
-
-        .emp-table .col-label {
-            width: 42%;
-        }
-
-        .emp-table .col-sep {
-            width: 4%;
-            text-align: center;
-        }
-
-        .emp-table .col-value {
-            width: 54%;
-        }
-
-        /* ── Tempat & tanggal ── */
-        .sk-place {
-            font-size: 10.5pt;
-            line-height: 1.8;
-            margin-top: 12px;
-        }
-
-        /* ── Tanda Tangan ── */
-        .ttd-wrap {
-            margin-top: 20px;
-            width: 100%;
-        }
-
-        .ttd-table {
-            width: 100%;
-            border-collapse: collapse;
-            table-layout: fixed;
-        }
-
-        .ttd-table td {
-            text-align: center;
-            vertical-align: top;
-            padding: 0 2px;
-            width: 33%;
-        }
-
-        .ttd-role {
-            font-size: 9.5pt;
-            margin-bottom: 55px;
-            font-style: italic;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .ttd-line {
-            border-top: 1px solid #000;
-            padding-top: 4px;
-            margin: 0 10px;
-        }
-
-        .ttd-name {
-            font-weight: bold;
-            font-size: 10pt;
-        }
-
-        .ttd-date {
-            font-size: 9.5pt;
-            color: #333;
-            margin-top: 2px;
-        }
-
-        .ttd-pending {
-            font-size: 9pt;
-            color: #999;
-            font-style: italic;
-            margin-top: 2px;
-        }
-
-        /* ── Footer ── */
-        .sk-footer {
-            margin-top: 18px;
-            font-size: 8pt;
-            color: #555;
-            border-top: 1px solid #ccc;
-            padding-top: 5px;
-            line-height: 1.4;
-        }
+        /* Tanda tangan: pengaju lalu approver berurutan, 3 kolom per baris */
+        .sign { width: 100%; border-collapse: collapse; margin-top: 14px; page-break-inside: avoid; table-layout: fixed; }
+        .sign td { vertical-align: top; text-align: center; padding: 0 5px; }
+        .sign .role { font-size: 10pt; }
+        .sign .jt { font-size: 10pt; font-weight: bold; min-height: 14px; }
+        .sign .space { height: 60px; padding-top: 4px; }
+        .sign .space img { max-height: 56px; max-width: 150px; }
+        .sign .nm { font-weight: bold; text-decoration: underline; }
+        .sign .at { font-size: 8.5pt; color: #444; }
+        .sign .wait { font-size: 8.5pt; color: #777; font-style: italic; }
     </style>
 </head>
 
 <body>
-    @php
-        $bulan = [
-            1 => 'Januari',
-            2 => 'Februari',
-            3 => 'Maret',
-            4 => 'April',
-            5 => 'Mei',
-            6 => 'Juni',
-            7 => 'Juli',
-            8 => 'Agustus',
-            9 => 'September',
-            10 => 'Oktober',
-            11 => 'November',
-            12 => 'Desember',
-        ];
-        $formatTgl = function ($date) use ($bulan) {
-            if (!$date) {
-                return '-';
-            }
-            return $date->day . ' ' . $bulan[$date->month] . ' ' . $date->year;
-        };
-        $formatTglStr = function ($dateStr) use ($bulan) {
-            if (!$dateStr) {
-                return '-';
-            }
-            $d = \Carbon\Carbon::parse($dateStr);
-            return $d->day . ' ' . $bulan[$d->month] . ' ' . $d->year;
-        };
+    @if ($isDraft)<div class="wm-draft">DRAFT</div>@endif
 
-        /* ── Helper: render watermark di setiap halaman fisik ── */
-        $watermarkPositions = [
-            ['top' => '8%', 'left' => '5%'],
-            ['top' => '8%', 'left' => '50%'],
-            ['top' => '20%', 'left' => '27%'],
-            ['top' => '20%', 'left' => '72%'],
-            ['top' => '32%', 'left' => '5%'],
-            ['top' => '32%', 'left' => '50%'],
-            ['top' => '44%', 'left' => '27%'],
-            ['top' => '44%', 'left' => '72%'],
-            ['top' => '56%', 'left' => '5%'],
-            ['top' => '56%', 'left' => '50%'],
-            ['top' => '68%', 'left' => '27%'],
-            ['top' => '68%', 'left' => '72%'],
-            ['top' => '80%', 'left' => '5%'],
-            ['top' => '80%', 'left' => '50%'],
-            ['top' => '92%', 'left' => '27%'],
-            ['top' => '92%', 'left' => '72%'],
-        ];
-
-        /* Estimasi tinggi konten (mm) — dikalibrasi dari hasil cetak nyata.
- A4 = 297mm, padding atas+bawah = 24mm → konten bersih = 273mm */
-        $PAGE_HEIGHT_MM = 273; // tinggi bersih A4 setelah padding 12mm atas+bawah
-        $KOP_HEIGHT_MM = 30; // kop penuh halaman pertama (logo 80px ≈ 28mm + border + margin)
-        $KOP_CONT_MM = 30; // kop halaman lanjutan — sama dengan halaman pertama
-        $FOOTER_MM = 10; // footer + sedikit buffer
-        $LINE_MM = 5.5; // tinggi 1 baris teks 10.5pt Times New Roman
-    @endphp
-
-    @foreach ($skLetter->employees as $empIdx => $employee)
-        @php
-            $pivot = $employee->pivot;
-
-            /* ─── Kumpulkan semua blok konten untuk SK ini ─── */
-            $blocks = [];
-
-            /* JUDUL (selalu di halaman pertama) */
-            $blocks[] = ['type' => 'title'];
-
-            /* MENIMBANG */
-            if ($skLetter->menimbang->count() > 0) {
-                $blocks[] = ['type' => 'label', 'text' => 'Menimbang :'];
-                foreach ($skLetter->menimbang as $i => $item) {
-                    $blocks[] = ['type' => 'list_item', 'num' => $i + 1 . '.', 'text' => $item->content_menimbang];
-                }
-            }
-
-            /* MENGINGAT */
-            if ($skLetter->mengingat->count() > 0) {
-                $blocks[] = ['type' => 'label', 'text' => 'Mengingat :'];
-                foreach ($skLetter->mengingat as $i => $item) {
-                    $blocks[] = ['type' => 'list_item', 'num' => $i + 1 . '.', 'text' => $item->content_mengingat];
-                }
-            }
-
-            /* MENETAPKAN */
-            $blocks[] = ['type' => 'label', 'text' => 'Menetapkan :'];
-            if ($skLetter->menetapkan_text) {
-                $blocks[] = ['type' => 'menetapkan', 'text' => $skLetter->menetapkan_text];
-            }
-
-            /* KEPADA – data karyawan */
-            $blocks[] = ['type' => 'label', 'text' => 'Kepada :'];
-            $blocks[] = ['type' => 'emp_table', 'employee' => $employee, 'pivot' => $pivot];
-
-            /* MEMUTUSKAN */
-            if ($skLetter->keputusan->count() > 0) {
-                $blocks[] = ['type' => 'label', 'text' => 'Memutuskan :'];
-                foreach ($skLetter->keputusan as $i => $item) {
-                    $blocks[] = ['type' => 'list_item', 'num' => $i + 1 . '.', 'text' => $item->content_keputusan];
-                }
-            }
-
-            /* TEMPAT & TTD – selalu satu kesatuan, ditaruh di akhir */
-            $blocks[] = ['type' => 'place_ttd'];
-
-            /* ─── Hitung distribusi blok ke halaman ─── */
-            /* Estimasi tinggi tiap blok dalam mm — dikalibrasi dari hasil cetak */
-            $estimateHeight = function ($block) use ($LINE_MM, $skLetter) {
-                switch ($block['type']) {
-                    case 'title':
-                        /* "SURAT KEPUTUSAN" + subtitle (jika ada) + nomor SK + margin */
-                        $h = 8 + $LINE_MM * 2; // judul underline + nomor
-                        if ($skLetter->title) {
-                            $h += $LINE_MM;
-                        }
-                        return $h + 4; // margin bawah
-
-                    case 'label':
-                        return $LINE_MM + 4; // teks bold + margin atas/bawah
-
-                    case 'list_item':
-                        /* Lebar konten ≈ 150mm, Times 10.5pt ≈ 2.2mm/karakter → ~68 char/baris */
-                        $chars = mb_strlen($block['text']);
-                        $rows = max(1, ceil($chars / 68));
-                        return $rows * $LINE_MM + 2;
-
-                    case 'menetapkan':
-                        $chars = mb_strlen(strip_tags($block['text']));
-                        $rows = max(1, ceil($chars / 68));
-                        return $rows * $LINE_MM + 4;
-
-                    case 'emp_table':
-                        /* Hitung baris dinamis dari pivot yang ada */
-                        $pvt = $block['pivot'];
-                        $rows = 4; // nama, NIK, tanggal efektif — selalu ada
-                        // Penempatan & status baru dari SK
-                        $rows += collect([$pvt->new_position_id, $pvt->new_department_id, $pvt->new_store_id, $pvt->new_status_employee])->filter()->count();
-                        if ($pvt->basic_salary) {
-                            $rows++;
-                        }
-                        if ($pvt->positional_allowance) {
-                            $rows++;
-                        }
-                        if ($pvt->daily_rate) {
-                            $rows++;
-                        }
-                        if ($skLetter->inactive_date) {
-                            $rows++;
-                        }
-                        if ($pvt->notes) {
-                            $rows++;
-                        }
-                        return $rows * ($LINE_MM + 1) + 6; // padding tabel
-
-                    case 'place_ttd':
-                        /* ditetapkan di (2 baris) + margin + ttd-role+space(55px≈19mm) + nama + status + footer */
-                        return $LINE_MM * 2 + 4 + 19 + $LINE_MM * 2 + 10;
-
-                    default:
-                        return $LINE_MM;
-                }
-            };
-
-            /* Distribusikan blok ke halaman */
-            $pages = [];
-            $pageIdx = 0;
-            $usedMm = $KOP_HEIGHT_MM; // halaman pertama: kop penuh
-
-            foreach ($blocks as $block) {
-                $h = $estimateHeight($block);
-                $available = $PAGE_HEIGHT_MM - $usedMm - $FOOTER_MM;
-
-                if ($usedMm > $KOP_HEIGHT_MM && $h + 8 > $available) {
-                    $pageIdx++;
-                    $usedMm = $KOP_CONT_MM;
-                }
-                $pages[$pageIdx][] = $block;
-                $usedMm += $h;
-            }
-
-            $totalPages = count($pages);
-        @endphp
-
-        @foreach ($pages as $pgNum => $pageBlocks)
-            @php $isFirstPage = ($pgNum === 0); @endphp
-
-            <div class="sk-physical-page">
-
-                {{-- ── Watermark logo ── --}}
-                @if ($skLetter->company->foto)
-                    <div class="watermark-logo">
-                        <img src="{{ public_path('storage/' . $skLetter->company->foto) }}" alt="Watermark Logo">
-                    </div>
-                @endif
-
-                {{-- ── Watermark CONFIDENTIAL ── --}}
-                <div class="watermark-confidential">
-                    @foreach ($watermarkPositions as $pos)
-                        <span style="top: {{ $pos['top'] }}; left: {{ $pos['left'] }};">CONFIDENTIAL</span>
-                    @endforeach
-                </div>
-
-                {{-- ── KOP SURAT ── --}}
-                @if ($isFirstPage)
-                    {{-- Kop penuh di halaman pertama --}}
-                    <div class="kop">
-                        <table class="kop-inner">
-                            <tr>
-                                <td class="kop-logo">
-                                    @if ($skLetter->company->foto)
-                                        <img src="{{ public_path('storage/' . $skLetter->company->foto) }}"
-                                            alt="Logo">
-                                    @endif
-                                </td>
-                                <td class="kop-text">
-                                    <div class="kop-company">{{ $skLetter->company->name }}</div>
-                                    <div class="kop-address">{{ $skLetter->company->address }}</div>
-                                    @if ($skLetter->company->email)
-                                        <div class="kop-contact">
-                                            {{ $skLetter->company->phone }} | {{ $skLetter->company->email }} |
-                                            {{ $skLetter->company->website }}
-                                        </div>
-                                    @endif
-                                </td>
-                                <td style="width:75px;"></td>
-                            </tr>
-                        </table>
-                    </div>
-                @else
-                    {{-- Kop penuh di halaman lanjutan — identik dengan halaman pertama --}}
-                    <div class="kop">
-                        <table class="kop-inner">
-                            <tr>
-                                <td class="kop-logo">
-                                    @if ($skLetter->company->foto)
-                                        <img src="{{ public_path('storage/' . $skLetter->company->foto) }}"
-                                            alt="Logo">
-                                    @endif
-                                </td>
-                                <td class="kop-text">
-                                    <div class="kop-company">{{ $skLetter->company->name }}</div>
-                                    <div class="kop-address">{{ $skLetter->company->address }}</div>
-                                    @if ($skLetter->company->email)
-                                        <div class="kop-contact">
-                                            {{ $skLetter->company->phone }} | Email : {{ $skLetter->company->email }}
-                                            |
-                                            Website : {{ $skLetter->company->website }}
-                                        </div>
-                                    @endif
-                                </td>
-                                <td style="width:75px;"></td>
-                            </tr>
-                        </table>
-                    </div>
-
-                    {{-- Label lanjutan + nomor SK --}}
-                    <div class="continuation-label">
-                        Lanjutan — SK Nomor: {{ $skLetter->sk_number }}
-                        @if ($skLetter->title)
-                            &nbsp;|&nbsp; {{ $skLetter->title }}
-                        @endif
-                    </div>
-                @endif
-
-                {{-- ── Nomor Halaman (per SK) ── --}}
-                @if ($totalPages > 1)
-                    <div class="page-number">
-                        Halaman {{ $pgNum + 1 }} dari {{ $totalPages }}
-                    </div>
-                @endif
-
-                {{-- ── Render blok konten ── --}}
-                @foreach ($pageBlocks as $block)
-                    @if ($block['type'] === 'title')
-                        <div class="sk-title">
-                            <span class="sk-title-text">Surat Keputusan</span>
-                        </div>
-                        @if ($skLetter->title)
-                            <div class="sk-subtitle">{{ $skLetter->title }}</div>
-                        @endif
-                        <div class="sk-number">Nomor: {{ $skLetter->sk_number }}</div>
-                    @elseif ($block['type'] === 'label')
-                        <div class="sk-label">{{ $block['text'] }}</div>
-                    @elseif ($block['type'] === 'list_item')
-                        <table class="sk-list">
-                            <tr>
-                                <td class="num">{{ $block['num'] }}</td>
-                                <td>{{ $block['text'] }}</td>
-                            </tr>
-                        </table>
-                    @elseif ($block['type'] === 'menetapkan')
-                        @php
-                            // Data lama berisi HTML dari editor: hanya tag format dasar yang diizinkan; teks baru biasa
-                            $mt = (string) $block['text'];
-                            $mtHtml = $mt !== strip_tags($mt)
-                                ? preg_replace('/\s(on\w+|style|href|src)\s*=\s*("[^"]*"|'."'".'[^'."'".']*'."'".'|[^\s>]+)/i', '', strip_tags($mt, '<p><br><b><strong><i><em><u><ol><ul><li>'))
-                                : nl2br(e($mt));
-                        @endphp
-                        <div class="sk-menetapkan">{!! $mtHtml !!}</div>
-                    @elseif ($block['type'] === 'emp_table')
-                        @php
-                            $emp = $block['employee'];
-                            $pvt = $block['pivot'];
-                        @endphp
-                        <table class="emp-table">
-                            <tr>
-                                <td class="col-label">Nama Karyawan</td>
-                                <td class="col-sep">:</td>
-                                <td class="col-value"><strong>{{ $emp->employee_name }}</strong></td>
-                            </tr>
-                            <tr>
-                                <td class="col-label">NIK / ID Karyawan</td>
-                                <td class="col-sep">:</td>
-                                <td class="col-value">{{ $emp->employee_pengenal ?? ($emp->employee_code ?? '-') }}
-                                </td>
-                            </tr>
-                           
-                            @foreach ([['Jabatan', 'new_position_id', 'positions'], ['Departemen', 'new_department_id', 'departments'], ['Lokasi', 'new_store_id', 'stores']] as [$lbl, $col, $map])
-                                @if ($pvt->{$col} && ($names[$map][$pvt->{$col}] ?? null))
-                                    <tr>
-                                        <td class="col-label">{{ $lbl }}</td>
-                                        <td class="col-sep">:</td>
-                                        <td class="col-value">{{ $names[$map][$pvt->{$col}] }}</td>
-                                    </tr>
-                                @endif
-                            @endforeach
-                            @if ($pvt->new_status_employee)
-                                <tr>
-                                    <td class="col-label">Status Karyawan</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">{{ $pvt->new_status_employee }}</td>
-                                </tr>
-                            @endif
-                            @if ($pvt->basic_salary)
-                                <tr>
-                                    <td class="col-label">Gaji Pokok</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">Rp {{ number_format($pvt->basic_salary, 0, ',', '.') }}</td>
-                                </tr>
-                            @endif
-                            @if ($pvt->positional_allowance)
-                                <tr>
-                                    <td class="col-label">Tunjangan Jabatan</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">Rp
-                                        {{ number_format($pvt->positional_allowance, 0, ',', '.') }}</td>
-                                </tr>
-                            @endif
-                            @if ($pvt->daily_rate)
-                                <tr>
-                                    <td class="col-label">Daily Rate</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">Rp {{ number_format($pvt->daily_rate, 0, ',', '.') }}</td>
-                                </tr>
-                            @endif
-                            <tr>
-                                <td class="col-label">Tanggal Efektif</td>
-                                <td class="col-sep">:</td>
-                                <td class="col-value">{{ $formatTgl($skLetter->effective_date) }}</td>
-                            </tr>
-                            @if ($skLetter->inactive_date)
-                                <tr>
-                                    <td class="col-label">Berlaku Sampai</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">{{ $formatTgl($skLetter->inactive_date) }}</td>
-                                </tr>
-                            @endif
-                            @if ($pvt->notes)
-                                <tr>
-                                    <td class="col-label">Keterangan</td>
-                                    <td class="col-sep">:</td>
-                                    <td class="col-value">{{ $pvt->notes }}</td>
-                                </tr>
-                            @endif
-                        </table>
-                    @elseif ($block['type'] === 'place_ttd')
-                        <div class="sk-place">
-                            Ditetapkan di &nbsp;: {{ $skLetter->location ?? 'Denpasar' }}<br>
-                            Pada tanggal &nbsp;&nbsp;: {{ $formatTgl($skLetter->effective_date) }}
-                        </div>
-
-                        <div class="ttd-wrap">
-                            <table class="ttd-table">
-                                <tr>
-                                    {{-- 1 = HR pengaju, 2 & 3 = approver yang dipilih di SK. Tanda tangan: salinan saat menyetujui (S3) --}}
-                                    @foreach ([1, 2, 3] as $n)
-                                        @php
-                                            $who = $skLetter->{'approver' . $n};
-                                            $at = $skLetter->{'approver_' . $n . '_at'};
-                                        @endphp
-                                        @if ($n === 3 && !$who)
-                                            @continue
-                                        @endif
-                                        <td>
-                                            <div class="ttd-role" style="margin-bottom: 0;">{{ $titles[$n] ?? ($n === 1 ? 'HR' : 'Approver') }}</div>
-                                            @if ($at && ($signatures[$n] ?? null))
-                                                <div style="display:flex; justify-content:center; align-items:center; height:55px;">
-                                                    <img src="{{ $signatures[$n] }}" alt="Tanda tangan" style="max-height:55px; object-fit:contain;">
-                                                </div>
-                                            @else
-                                                <div style="height:55px;"></div>
-                                            @endif
-                                            <div class="ttd-line">
-                                                <div class="ttd-name">{{ $who?->employee_name ?? '( _________________ )' }}</div>
-                                                @if ($at)
-                                                    <div class="ttd-date">{{ $formatTglStr($at) }}</div>
-                                                @else
-                                                    <div class="ttd-pending">Belum disetujui</div>
-                                                @endif
-                                            </div>
-                                        </td>
-                                    @endforeach
-                                </tr>
-                            </table>
-                        </div>
-
-                        <div class="sk-footer">
-                            Dokumen ini diterbitkan secara resmi oleh {{ $skLetter->company->name }} &nbsp;|&nbsp;
-                            SK Nomor: {{ $skLetter->sk_number }} &nbsp;|&nbsp;
-                        </div>
+    <div class="kop">
+        <table><tr>
+            <td class="kop-logo">@if ($logo)<img src="{{ $logo }}" alt="Logo">@endif</td>
+            <td class="kop-text">
+                <div class="kop-company">{{ $company?->name }}</div>
+                @if ($company?->header)<div class="kop-sub">{{ $company->header }}</div>@endif
+                <div class="kop-address">
+                    {{ $company?->address }}
+                    @if ($company?->phone || $company?->website || $company?->email)
+                        <br>{{ collect([$company->phone ? 'Telp: ' . $company->phone : null, $company->website ? 'Website: ' . $company->website : null, $company->email ? 'Email: ' . $company->email : null])->filter()->implode(', ') }}
                     @endif
-                @endforeach
+                </div>
+            </td>
+            <td class="kop-spacer"></td>
+        </tr></table>
+    </div>
 
-            </div>{{-- end .sk-physical-page --}}
-        @endforeach
+    <div class="foot">
+        <table><tr>
+            <td>SK {{ $sk->sk_number }}. Rahasia, hanya untuk karyawan yang bersangkutan.{{ $isDraft ? ' Belum sah.' : '' }}</td>
+            <td class="r">Halaman <span class="pagenum"></span></td>
+        </tr></table>
+    </div>
+
+    @foreach ($copies as $copyIndex => $employee)
+        @php
+            $p = $employee?->pivot;
+            $prevPay = $employee ? ($previousPay[$employee->id] ?? null) : null;
+            // Baris perubahan: hanya yang diisi di SK
+            $changes = [];
+            if ($p) {
+                foreach ([
+                    ['Jabatan', 'positions', 'position_id', 'new_position_id'],
+                    ['Departemen', 'departments', 'department_id', 'new_department_id'],
+                    ['Lokasi kerja', 'stores', 'previous_store_id', 'new_store_id'],
+                    ['Grade', 'gradings', 'grading_id', 'new_grading_id'],
+                    ['Group', 'groups', 'group_id', 'new_group_id'],
+                ] as [$label, $map, $from, $to]) {
+                    if ($p->{$to}) $changes[] = [$label, $name($map, $p->{$from}), $name($map, $p->{$to})];
+                }
+                if ($p->new_status_employee) $changes[] = ['Jenis karyawan', $p->previous_status_employee ?: '-', $p->new_status_employee];
+                if ($isTermination) $changes[] = ['Status karyawan', 'Aktif', 'Berhenti mulai ' . $tgl($sk->effective_date)];
+            }
+            $pay = [];
+            if ($p && $type?->affects_salary) {
+                foreach ([['Gaji pokok (per bulan)', 'basic_salary', 'basic_salary'], ['Tunjangan jabatan (per bulan)', 'positional_allowance', 'position_allowance'], ['Upah harian (per hari)', 'daily_rate', 'daily_rate']] as [$label, $col, $prevCol]) {
+                    if ($p->{$col} !== null) $pay[] = [$label, $prevPay ? $prevPay->{$prevCol} : null, $p->{$col}];
+                }
+            }
+            $n = 0;
+        @endphp
+        <div class="{{ $copyIndex > 0 ? 'copy-next' : '' }}">
+            <div class="title">
+                <div class="t1">Surat Keputusan</div>
+                <div class="t2">Nomor: {{ $sk->sk_number }}</div>
+                <div class="t3">tentang</div>
+                <div class="t4">{{ $sk->title ?: ($type?->sk_name ?? '-') }}</div>
+            </div>
+            @if ($employee && $copies->count() > 1)<div class="for">Salinan untuk {{ $employee->employee_name }}</div>@endif
+
+            @if ($sk->menimbang->isNotEmpty())
+                <table class="part"><tr><td class="lbl">Menimbang</td><td class="sep">:</td><td>
+                    <table class="items">@foreach ($sk->menimbang as $i => $it)<tr><td class="n">{{ $letters[$i] ?? $i + 1 }}.</td><td>{{ $it->content_menimbang }}</td></tr>@endforeach</table>
+                </td></tr></table>
+            @endif
+            @if ($sk->mengingat->isNotEmpty())
+                <table class="part"><tr><td class="lbl">Mengingat</td><td class="sep">:</td><td>
+                    <table class="items">@foreach ($sk->mengingat as $i => $it)<tr><td class="n">{{ $i + 1 }}.</td><td>{{ $it->content_mengingat }}</td></tr>@endforeach</table>
+                </td></tr></table>
+            @endif
+
+            <div class="decide">MEMUTUSKAN</div>
+            <table class="part" style="margin-top:4px"><tr><td class="lbl">Menetapkan</td><td class="sep">:</td><td>{!! $menetapkan !== '' ? nl2br(e($menetapkan)) : e(mb_strtoupper($sk->title ?: ($type?->sk_name ?? ''))) !!}</td></tr></table>
+
+            @if ($employee)
+                <table class="part"><tr><td class="lbl">{{ $ordinal($n++) }}</td><td class="sep">:</td><td>
+                    {{ $isTermination ? 'Memberhentikan' : 'Menetapkan perubahan berikut untuk' }} karyawan:
+                    <table class="kv">
+                        <tr><td class="k">Nama</td><td class="s">:</td><td><strong>{{ $employee->employee_name }}</strong></td></tr>
+                        <tr><td class="k">NIP</td><td class="s">:</td><td>{{ $employee->employee_pengenal ?: '-' }}</td></tr>
+                        <tr><td class="k">Jabatan saat ini</td><td class="s">:</td><td>{{ $name('positions', $p->position_id) }}{{ $p->department_id ? ', ' . $name('departments', $p->department_id) : '' }}</td></tr>
+                        <tr><td class="k">Lokasi kerja</td><td class="s">:</td><td>{{ $name('stores', $p->previous_store_id) }}</td></tr>
+                        <tr><td class="k">Jenis karyawan</td><td class="s">:</td><td>{{ $p->previous_status_employee ?: '-' }}</td></tr>
+                    </table>
+                    @if ($changes || $pay)
+                        <table class="chg">
+                            <thead><tr><th class="u">Uraian</th><th>Sebelumnya</th><th>Menjadi</th></tr></thead>
+                            <tbody>
+                                @foreach ($changes as [$label, $from, $to])
+                                    <tr><td class="u">{{ $label }}</td><td>{{ $from }}</td><td class="to">{{ $to }}</td></tr>
+                                @endforeach
+                                @if ($pay)
+                                    <tr class="group"><td colspan="3">Upah, gross sebelum potongan BPJS</td></tr>
+                                    @foreach ($pay as [$label, $from, $to])
+                                        <tr><td class="u">{{ $label }}</td><td class="amt">{{ $rp($from) }}</td><td class="amt to">{{ $rp($to) }}</td></tr>
+                                    @endforeach
+                                @endif
+                            </tbody>
+                        </table>
+                    @else
+                        <p class="muted">Tidak ada perubahan data yang dicantumkan.</p>
+                    @endif
+                    <div>Berlaku mulai <strong>{{ $tgl($sk->effective_date) }}</strong>{{ $sk->inactive_date ? ' sampai dengan ' . $tgl($sk->inactive_date) : '' }}.</div>
+                    @if ($p->notes)<div style="margin-top:3px">Keterangan: {{ $p->notes }}</div>@endif
+                </td></tr></table>
+            @endif
+
+            @foreach ($sk->keputusan as $it)
+                <table class="part"><tr><td class="lbl">{{ $ordinal($n++) }}</td><td class="sep">:</td><td style="text-align:justify">{{ $it->content_keputusan }}</td></tr></table>
+            @endforeach
+
+            {{-- Tempat/tanggal penetapan dan tanda tangan selalu satu blok (tidak terpisah halaman) --}}
+            <div class="closing">
+            <table class="placed">
+                <tr><td class="k">Ditetapkan di</td><td class="s">:</td><td>{{ $sk->location ?: '-' }}</td></tr>
+                <tr><td class="k">Pada tanggal</td><td class="s">:</td><td>{{ $decidedOn }}</td></tr>
+            </table>
+
+            @foreach ($signerRows as $row)
+                <table class="sign"><tr>
+                    @foreach ($row as $sg)
+                        <td style="width: {{ round(100 / $signCols, 2) }}%">
+                            <div class="role">{{ $sg['role'] }}</div>
+                            <div class="jt">{{ $sg['title'] ?: ' ' }}</div>
+                            <div class="space">@if ($sg['done'] && $sg['signature'])<img src="{{ $sg['signature'] }}" alt="Tanda tangan">@endif</div>
+                            <div class="nm">{{ $sg['name'] }}</div>
+                            @if ($sg['done'])<div class="at">{{ $tgl($sg['at']) }}</div>@else<div class="wait">Belum disetujui</div>@endif
+                        </td>
+                    @endforeach
+                    @for ($i = $row->count(); $i < $signCols; $i++)<td style="width: {{ round(100 / $signCols, 2) }}%"></td>@endfor
+                </tr></table>
+            @endforeach
+            </div>
+        </div>
     @endforeach
 </body>
-
 </html>

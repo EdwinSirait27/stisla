@@ -59,6 +59,8 @@ class ShiftsController extends Controller
                 'shifts_tables.is_split',
                 'shifts_tables.break_start',
                 'shifts_tables.break_end',
+                'shifts_tables.rest_start',
+                'shifts_tables.rest_end',
                 'shifts_tables.updated_at',
                 'stores_tables.name as store_name',
             ])
@@ -80,6 +82,8 @@ class ShiftsController extends Controller
             ->editColumn('is_split', fn($r) => (bool) $r->is_split)
             ->editColumn('break_start', fn($r) => $r->break_start ? substr((string) $r->break_start, 0, 5) : null)
             ->editColumn('break_end', fn($r) => $r->break_end ? substr((string) $r->break_end, 0, 5) : null)
+            ->editColumn('rest_start', fn($r) => $r->rest_start ? substr((string) $r->rest_start, 0, 5) : null)
+            ->editColumn('rest_end', fn($r) => $r->rest_end ? substr((string) $r->rest_end, 0, 5) : null)
             ->editColumn('store_name', fn($r) => $r->store_name ?? '-')
             ->editColumn('roster_count', fn($r) => (int) $r->roster_count)
             ->editColumn('updated_at', fn($r) => $r->updated_at?->format('d M Y'))
@@ -197,6 +201,8 @@ class ShiftsController extends Controller
             'is_split'    => 'nullable|boolean',
             'break_start' => ['nullable', 'required_if:is_split,1', 'regex:' . self::TIME_REGEX],
             'break_end'   => ['nullable', 'required_if:is_split,1', 'regex:' . self::TIME_REGEX],
+            'rest_start'  => ['nullable', 'required_with:rest_end', 'regex:' . self::TIME_REGEX],
+            'rest_end'    => ['nullable', 'required_with:rest_start', 'regex:' . self::TIME_REGEX, 'different:rest_start'],
         ], [
             'store_id.required'    => 'Pilih lokasi.',
             'shift_name.required'  => 'Nama shift wajib diisi.',
@@ -210,6 +216,11 @@ class ShiftsController extends Controller
             'break_start.regex'       => 'Format jam pulang blok 1 harus JJ:MM.',
             'break_end.required_if'   => 'Jam masuk blok 2 wajib diisi untuk split shift.',
             'break_end.regex'         => 'Format jam masuk blok 2 harus JJ:MM.',
+            'rest_start.required_with' => 'Isi juga jam istirahat mulai, atau kosongkan keduanya.',
+            'rest_end.required_with'   => 'Isi juga jam istirahat selesai, atau kosongkan keduanya.',
+            'rest_start.regex'         => 'Format jam istirahat mulai harus JJ:MM.',
+            'rest_end.regex'           => 'Format jam istirahat selesai harus JJ:MM.',
+            'rest_end.different'       => 'Jam istirahat selesai tidak boleh sama dengan jam mulai.',
         ]);
 
         $isSplit = $request->boolean('is_split');
@@ -223,6 +234,27 @@ class ShiftsController extends Controller
             if (!($start < $bs && $bs < $be && $be < $end)) {
                 throw ValidationException::withMessages([
                     'break_start' => 'Untuk split shift, urutan jam harus: masuk blok 1 < pulang blok 1 < masuk blok 2 < pulang blok 2, di hari yang sama (tidak lewat tengah malam).',
+                ]);
+            }
+        }
+
+        // Istirahat harus di dalam jam kerja (shift malam boleh lewat tengah malam); split shift: di dalam salah satu blok
+        $restStart = $request->filled('rest_start') ? substr($request->input('rest_start'), 0, 5) : null;
+        $restEnd   = $request->filled('rest_end') ? substr($request->input('rest_end'), 0, 5) : null;
+        if ($restStart && $restEnd) {
+            $min = fn(string $t) => (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2);
+            // Menit sejak jam masuk, supaya shift lewat tengah malam bisa dibandingkan
+            $start = $min(substr($request->input('start_time'), 0, 5));
+            $rel = fn(string $t) => ($min($t) - $start + 1440) % 1440;
+            $blocks = $isSplit
+                ? [[substr($request->input('start_time'), 0, 5), substr($request->input('break_start'), 0, 5)], [substr($request->input('break_end'), 0, 5), substr($request->input('end_time'), 0, 5)]]
+                : [[substr($request->input('start_time'), 0, 5), substr($request->input('end_time'), 0, 5)]];
+            $inside = collect($blocks)->contains(fn($b) => $rel($b[0]) < $rel($restStart) && $rel($restStart) < $rel($restEnd) && $rel($restEnd) < ($rel($b[1]) ?: 1440));
+            if (!$inside) {
+                throw ValidationException::withMessages([
+                    'rest_start' => $isSplit
+                        ? 'Jam istirahat harus di dalam salah satu blok kerja split shift, dan mulai sebelum selesai.'
+                        : 'Jam istirahat harus di antara jam masuk dan jam pulang, dan mulai sebelum selesai.',
                 ]);
             }
         }
@@ -258,6 +290,8 @@ class ShiftsController extends Controller
             'is_split'    => $isSplit,
             'break_start' => $isSplit ? substr($request->input('break_start'), 0, 5) : null,
             'break_end'   => $isSplit ? substr($request->input('break_end'), 0, 5) : null,
+            'rest_start'  => $restStart && $restEnd ? $restStart : null,
+            'rest_end'    => $restStart && $restEnd ? $restEnd : null,
         ];
     }
 

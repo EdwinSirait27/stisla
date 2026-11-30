@@ -1049,17 +1049,7 @@ class EmployeeController extends Controller
                 ->get()
             : collect();
 
-        // Gaji yang dipakai payroll sekarang: effective_date terakhir <= hari ini
-        $salary = $viewer->hasPermissionTo('employee.salary.view')
-            ? \App\Models\EmployeeSalary::where('employee_id', $emp->id)
-                ->whereDate('effective_date', '<=', today())
-                ->orderByDesc('effective_date')->first()
-            : null;
-        $scheduledSalary = $viewer->hasPermissionTo('employee.salary.view')
-            ? \App\Models\EmployeeSalary::where('employee_id', $emp->id)
-                ->whereDate('effective_date', '>', today())
-                ->orderBy('effective_date')->first()
-            : null;
+        // Gaji sengaja tidak dimuat di profil karyawan (data sensitif); lihat di modul Employee Salary.
 
         $activities = $viewer->hasPermissionTo('ManageEmployee')
             ? Activity::where('subject_type', Employee::class)->where('subject_id', $emp->id)
@@ -1069,8 +1059,6 @@ class EmployeeController extends Controller
         return view('pages.Employee.show', [
             'employee'        => $employee,
             'documents'       => $documents,
-            'salary'          => $salary,
-            'scheduledSalary' => $scheduledSalary,
             'activities'      => $activities,
             'hashedId'        => $hashedId,
         ]);

@@ -34,6 +34,8 @@ class Shifts extends Model
         'is_split',
         'break_start',
         'break_end',
+        'rest_start',
+        'rest_end',
     ];
 
     protected $casts = [
@@ -41,7 +43,7 @@ class Shifts extends Model
     ];
 
     /** Ikut ke JSON (dropdown roster, API) supaya tampilan jam split shift seragam. */
-    protected $appends = ['time_label'];
+    protected $appends = ['time_label', 'rest_label'];
     public function setShiftNameAttribute($value)
 {
     $upper = strtoupper($value);
@@ -105,6 +107,18 @@ class Shifts extends Model
         return collect($this->blocks())
             ->map(fn($b) => substr((string) $b[0], 0, 5) . '-' . substr((string) $b[1], 0, 5))
             ->implode(' / ');
+    }
+
+    /**
+     * Jam istirahat "12:00-13:00" (informasi saja; tidak diabsen dan tidak mengurangi durasi kerja).
+     * Kosong kalau belum diisi atau kolomnya tidak di-select.
+     */
+    public function getRestLabelAttribute(): string
+    {
+        $s = $this->attributes['rest_start'] ?? null;
+        $e = $this->attributes['rest_end'] ?? null;
+
+        return $s && $e ? substr((string) $s, 0, 5) . '-' . substr((string) $e, 0, 5) : '';
     }
 
     public function store()

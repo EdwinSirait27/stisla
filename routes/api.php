@@ -7,6 +7,7 @@ use App\Http\Controllers\ApiController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\OvertimeAttendanceController;
+use App\Http\Controllers\Api\AttendanceTrackingController;
 use App\Http\Controllers\Api\HolidayController;
 use App\Http\Controllers\Api\EmployeeDirectoryController;
 use App\Http\Controllers\Api\ToilBalanceController;
@@ -62,6 +63,8 @@ Route::middleware(['auth:sanctum', 'device.check', 'mobile.access'])->group(func
         Route::post('/mobile/overtime/checkout', [OvertimeAttendanceController::class, 'checkout']);
     });
     // Read-only endpoints
+    // Posisi dari pelacakan latar belakang: dikirim per batch kira-kira tiap menit
+    Route::post('/mobile/attendance/tracking/location', [AttendanceTrackingController::class, 'location'])->middleware('throttle:120,1');
     Route::middleware('throttle:60,1')->group(function () {
         Route::get('/mobile/attendance/history', [AttendanceController::class, 'history']);
         Route::get('/mobile/attendance/today', [AttendanceController::class, 'today']);
@@ -76,6 +79,9 @@ Route::middleware(['auth:sanctum', 'device.check', 'mobile.access'])->group(func
         Route::get('/mobile/employees', [EmployeeDirectoryController::class, 'index']);
         Route::get('/mobile/employees/{id}', [EmployeeDirectoryController::class, 'show'])->whereUuid('id');
         Route::get('/mobile/roster', [AttendanceController::class, 'myRoster']);
+        // Pelacakan lokasi selama jam kerja (store_bound)
+        Route::get('/mobile/attendance/tracking', [AttendanceTrackingController::class, 'show']);
+        Route::post('/mobile/attendance/tracking/events/{id}/reason', [AttendanceTrackingController::class, 'reason'])->whereUuid('id');
                 Route::post('/mobile/push-token', [AuthController::class, 'registerPushToken']); // tambahkan di sini
 
     });

@@ -46,6 +46,8 @@
             5=>'Mei', 6=>'Juni', 7=>'Juli', 8=>'Agustus',
             9=>'September', 10=>'Oktober', 11=>'November', 12=>'Desember',
         ];
+        // Dari modul Offering Letter: penempatan, tanggal bergabung & point of hire yang ditawarkan
+        $offer = $offer ?? [];
         $formatTgl = function ($dateStr) use ($bulan) {
             if (!$dateStr) return '-';
             $d = \Carbon\Carbon::parse($dateStr);
@@ -124,10 +126,7 @@
                 <td class="col-label">Department</td>
                 <td class="col-sep">:</td>
                 <td>
-    {{ $employee->department->isNotEmpty() 
-        ? $employee->department->pluck('department_name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['department'] ?? null) ?: ($employee->department->isNotEmpty() ? $employee->department->pluck('department_name')->implode(', ') : '-') }}
 </td>
             </tr>
             <tr>
@@ -135,10 +134,7 @@
                 <td class="col-label">Posisi</td>
                 <td class="col-sep">:</td>
                  <td>
-    {{ $employee->position->isNotEmpty() 
-        ? $employee->position->pluck('name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['position'] ?? null) ?: ($employee->position->isNotEmpty() ? $employee->position->pluck('name')->implode(', ') : '-') }}
 </td>
             </tr>
             <tr>
@@ -159,17 +155,14 @@
                 <td class="col-label">Lokasi Kerja</td>
                 <td class="col-sep">:</td>
                  <td>
-    {{ $employee->store->isNotEmpty() 
-        ? $employee->store->pluck('name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['store'] ?? null) ?: ($employee->store->isNotEmpty() ? $employee->store->pluck('name')->implode(', ') : '-') }}
 </td>
             </tr>
             <tr>
                 <td class="col-no">6.</td>
                 <td class="col-label">Point Of Hire</td>
                 <td class="col-sep">:</td>
-                <td>{{ $employee->point_of_hire ?? '-' }}</td>
+                <td>{{ ($offer['poh'] ?? null) ?: ($employee->point_of_hire ?? '-') }}</td>
             </tr>
             <tr>
                 <td class="col-no">7.</td>
@@ -185,17 +178,17 @@
             <tr>
                 <td class="col-label">Gaji Pokok</td>
                 <td class="col-sep">:</td>
-                <td>RP. {{ $formatRupiah($basicSalary) }}</td>
+                <td>{{ $formatRupiah($basicSalary) }}</td>
             </tr>
             <tr>
                 <td class="col-label">Tunjangan Jabatan</td>
                 <td class="col-sep">:</td>
-                <td>RP. {{ $formatRupiah($positionAllowance) }}</td>
+                <td>{{ $formatRupiah($positionAllowance) }}</td>
             </tr>
             <tr>
                 <td class="col-label">Tunjangan Lembur/jam</td>
                 <td class="col-sep">:</td>
-                <td>RP. {{ $formatRupiah($overtimeAllowance) }} / jam</td>
+                <td>{{ $formatRupiah($overtimeAllowance) }} / jam</td>
             </tr>
             <tr>
                 <td class="col-label">Tunjangan Perumahan</td>
@@ -215,7 +208,7 @@
             <tr class="salary-total">
                 <td class="col-label">Total Gaji</td>
                 <td class="col-sep">:</td>
-                <td><strong>RP. {{ $formatRupiah($totalGross) }}</strong></td>
+                <td><strong>{{ $formatRupiah($totalGross) }}</strong></td>
             </tr>
         </table>
 
@@ -264,7 +257,7 @@
                 <td class="col-no">13.</td>
                 <td class="col-label">Mulai Kerja</td>
                 <td class="col-sep">:</td>
-                <td><strong>{{ $formatTgl($employee->join_date) }}</strong></td>
+                <td><strong>{{ $formatTgl($offer['join_date'] ?? $employee->join_date) }}</strong></td>
             </tr>
             <tr>
                 <td class="col-no">14.</td>

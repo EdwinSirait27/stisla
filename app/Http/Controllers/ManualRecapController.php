@@ -320,7 +320,7 @@ try {
 
             $employeeIds = $employees->pluck('id')->toArray();
 
-            $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+            $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
                 ->whereIn('employee_id', $employeeIds)
                 ->whereIn('date', $dates)
                 ->get()

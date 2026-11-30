@@ -5,6 +5,10 @@
 --}}
 @php
     $isEdit = (bool) $skLetter;
+    // Dikembalikan (sudah pernah diajukan): jenis, perusahaan, dan nomor tetap
+    $locked = $isEdit && $skLetter->status === 'Revision';
+    $approverIds = array_values(array_filter((array) old('approvers', $isEdit ? ($skLetter->approver_ids ?? []) : []), 'is_string'));
+    $people = $approvers->mapWithKeys(fn($p) => [$p->id => ['name' => $p->employee_name, 'sub' => trim(($p->position ?? '') . ($p->employee_pengenal ? ', NIP ' . $p->employee_pengenal : ''), ', ')]]);
     $req = '<span class="emp-req" aria-hidden="true">*</span>';
     $v = fn($field, $default = null) => old($field, $isEdit ? $skLetter->{$field} : $default);
     $dateVal = fn($field) => old($field, $isEdit && $skLetter->{$field} ? $skLetter->{$field}->format('Y-m-d') : null);
@@ -46,7 +50,7 @@
     </div>
 @endif
 @if (session('error'))<p class="sk-notice is-warn" role="alert">{{ session('error') }}</p>@endif
-@if ($isEdit && $skLetter->returned_at)
+@if ($locked)
     <p class="sk-notice is-warn" role="status"><strong>Dikembalikan untuk diperbaiki:</strong> {{ $skLetter->returned_note }}</p>
 @endif
 
@@ -59,14 +63,15 @@
         <div class="pr-panel-head">
             <div>
                 <h2 class="pr-panel-title" id="h-data">Data SK</h2>
-                <span class="pr-panel-sub">{{ $isEdit ? 'Nomor ' . $skLetter->sk_number . ' tetap.' : 'Nomor SK dibuat otomatis saat disimpan.' }} Tanda {!! $req !!} wajib diisi.</span>
+                <span class="pr-panel-sub">{{ !$isEdit ? 'Nomor SK dibuat otomatis saat disimpan.' : ($locked ? 'Nomor ' . $skLetter->sk_number . ', jenis, dan perusahaan tetap karena SK sudah pernah diajukan.' : 'Nomor ' . $skLetter->sk_number . '; berubah kalau jenis atau perusahaan diganti.') }} Tanda {!! $req !!} wajib diisi.</span>
             </div>
         </div>
         <div class="emp-fields sk-fields-3">
             <div class="emp-field">
                 <label for="sk_type_id">Jenis SK {!! $req !!}</label>
-                <select id="sk_type_id" name="sk_type_id" class="emp-input" required>
-                    <option value="">Pilih jenis SK</option>
+                @if ($locked)<input type="hidden" name="sk_type_id" value="{{ $skLetter->sk_type_id }}">@endif
+                <select id="sk_type_id" @unless ($locked) name="sk_type_id" @endunless class="emp-input sk-select2" data-placeholder="Pilih jenis SK" required @disabled($locked)>
+                    <option value=""></option>
                     @foreach ($sktypes as $t)
                         <option value="{{ $t->id }}" @selected($v('sk_type_id') == $t->id)>{{ $t->sk_name }}</option>
                     @endforeach
@@ -74,8 +79,9 @@
             </div>
             <div class="emp-field">
                 <label for="company_id">Perusahaan penerbit {!! $req !!}</label>
-                <select id="company_id" name="company_id" class="emp-input" required>
-                    <option value="">Pilih perusahaan</option>
+                @if ($locked)<input type="hidden" name="company_id" value="{{ $skLetter->company_id }}">@endif
+                <select id="company_id" @unless ($locked) name="company_id" @endunless class="emp-input sk-select2" data-placeholder="Pilih perusahaan" required @disabled($locked)>
+                    <option value=""></option>
                     @foreach ($companies as $id => $name)
                         <option value="{{ $id }}" @selected($v('company_id') == $id)>{{ $name }}</option>
                     @endforeach
@@ -167,37 +173,28 @@
         </div>
     </section>
 
-    {{-- 4. Persetujuan --}}
+    {{-- 4. Persetujuan berurutan (seperti berita acara) --}}
     <section class="pr-panel" aria-labelledby="h-approval">
         <div class="pr-panel-head">
             <div>
-                <h2 class="pr-panel-title" id="h-approval">Persetujuan</h2>
-                <span class="pr-panel-sub">Yang mengajukan tercatat sebagai penanda tangan pertama. Approver di bawah menyetujui berurutan setelahnya.</span>
+                <h2 class="pr-panel-title" id="h-approval">Approver berurutan {!! $req !!}</h2>
+                <span class="pr-panel-sub">Yang mengajukan tercatat sebagai penanda tangan pertama. Approver di bawah menyetujui sesuai urutan; yang berikutnya baru mendapat giliran setelah yang sebelumnya menyetujui.</span>
             </div>
         </div>
-        <div class="emp-fields sk-fields-3">
+        <div class="emp-fields sk-fields-2">
             <div class="emp-field">
-                <label for="approver_2">Approver 2 {!! $req !!}</label>
-                <select id="approver_2" name="approver_2" class="sk-person-select" data-placeholder="Pilih karyawan" required>
+                <label for="approver-select">Tambah approver</label>
+                <select id="approver-select" data-placeholder="Pilih karyawan sebagai approver berikutnya">
                     <option value=""></option>
-                    @foreach ($approvers as $p)
-                        <option value="{{ $p->id }}" @selected($v('approver_2') == $p->id)>{{ $p->employee_name }}{{ $p->position ? ' - ' . $p->position : '' }}</option>
-                    @endforeach
+                    @foreach ($people as $id => $p)<option value="{{ $id }}">{{ $p['name'] }}{{ $p['sub'] ? ' (' . $p['sub'] . ')' : '' }}</option>@endforeach
                 </select>
-            </div>
-            <div class="emp-field">
-                <label for="approver_3">Approver 3</label>
-                <select id="approver_3" name="approver_3" class="sk-person-select" data-placeholder="Tidak ada">
-                    <option value=""></option>
-                    @foreach ($approvers as $p)
-                        <option value="{{ $p->id }}" @selected($v('approver_3') == $p->id)>{{ $p->employee_name }}{{ $p->position ? ' - ' . $p->position : '' }}</option>
-                    @endforeach
-                </select>
-                <span class="emp-help">Opsional. Kalau kosong, SK sah setelah approver 2 menyetujui.</span>
+                <ol class="ba-order" id="approver-list" aria-label="Urutan approver"></ol>
+                <span class="emp-help" id="approver-empty">Belum ada approver. Maksimal {{ \App\Models\SkLetter::MAX_APPROVERS }}.</span>
+                <div id="approver-hidden"></div>
             </div>
             <div class="emp-field">
                 <label for="notes">Catatan internal</label>
-                <textarea id="notes" name="notes" class="emp-input" rows="2" maxlength="2000">{{ $v('notes') }}</textarea>
+                <textarea id="notes" name="notes" class="emp-input" rows="3" maxlength="2000">{{ $v('notes') }}</textarea>
                 <span class="emp-help">Tidak dicetak di PDF.</span>
             </div>
         </div>
@@ -216,6 +213,7 @@
 
 @push('scripts')
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
         // Setelah ready: inisialisasi global Stisla sudah jalan, jadi select2 di sini tidak dibungkus ulang
         $(function() {
@@ -255,7 +253,7 @@
                 const t = type() || {};
                 const now = [LISTS.position[e.position], LISTS.department[e.department], LISTS.store[e.store]].filter(Boolean).map(esc).join(', ');
                 const f = (name) => `employees[${i}][${name}]`;
-                const sel = (key, name, label) => `<div class="emp-field"><label for="r${i}-${name}">${label}</label><select id="r${i}-${name}" class="emp-input" name="${f(name)}">${options(LISTS[key], r[name] || '', 'Tetap')}</select></div>`;
+                const sel = (key, name, label) => `<div class="emp-field"><label for="r${i}-${name}">${label}</label><select id="r${i}-${name}" class="emp-input sk-row-select" name="${f(name)}">${options(LISTS[key], r[name] || '', 'Tetap')}</select></div>`;
                 const amount = (name, label) => `<div class="emp-field"><label for="r${i}-${name}">${label}</label><input id="r${i}-${name}" class="emp-input sk-money" name="${f(name)}" inputmode="numeric" autocomplete="off" placeholder="Tetap" value="${esc(money(r[name]))}"></div>`;
                 return `<li class="sk-person" data-i="${i}">
                     <div class="sk-person-head">
@@ -270,11 +268,13 @@
                             ${sel('grading', 'new_grading_id', 'Grading')}${sel('group', 'new_group_id', 'Group')}
                         </fieldset>
                         <fieldset ${t.status && !t.termination ? '' : 'disabled hidden'} style="display:contents">
-                            <div class="emp-field"><label for="r${i}-type">Jenis karyawan baru</label><select id="r${i}-type" class="emp-input" name="${f('new_status_employee')}"><option value="">Tetap</option>${EMP_TYPES.map(x => `<option ${r.new_status_employee === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
+                            <div class="emp-field"><label for="r${i}-type">Jenis karyawan baru</label><select id="r${i}-type" class="emp-input sk-row-select" name="${f('new_status_employee')}"><option value="">Tetap</option>${EMP_TYPES.map(x => `<option ${r.new_status_employee === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
                         </fieldset>
                         <fieldset ${t.salary ? '' : 'disabled hidden'} style="display:contents">
                             <p class="sk-group-title">Gaji baru (Rupiah)</p>
-                            ${amount('basic_salary', 'Gaji pokok')}${amount('positional_allowance', 'Tunjangan jabatan')}${amount('daily_rate', 'Daily rate (DW)')}
+                            ${(r.new_status_employee || e.type) === 'DW'
+                                ? amount('daily_rate', 'Daily rate per hari (DW)')
+                                : amount('basic_salary', 'Gaji pokok per bulan') + amount('positional_allowance', 'Tunjangan jabatan per bulan')}
                         </fieldset>
                         <div class="emp-field sk-span-all"><label for="r${i}-notes">Keterangan di PDF</label><input id="r${i}-notes" class="emp-input" name="${f('notes')}" maxlength="1000" value="${esc(r.notes)}"></div>
                     </div>
@@ -299,6 +299,10 @@
                 $('#sk-effects').text(effectsText());
                 // Karyawan yang sudah ada tidak bisa ditambah dua kali
                 $('#add-employee option').each(function() { this.disabled = !!this.value && rows.some(r => r.employee_id === this.value); });
+                // Semua pilihan per karyawan memakai select2 (dibuat ulang setiap daftar digambar ulang)
+                $(peopleEl).find('select.sk-row-select').each(function() {
+                    $(this).select2({ width: '100%', placeholder: 'Tetap', allowClear: true });
+                });
             }
 
             $('#add-employee').select2({ width: '100%', placeholder: 'Cari nama atau NIP' }).on('select2:select', function(e) {
@@ -308,10 +312,56 @@
                 render();
                 peopleEl.lastElementChild?.querySelector('select, input:not([type=hidden])')?.focus();
             });
-            $('.sk-person-select').each(function() {
-                $(this).select2({ width: '100%', placeholder: this.dataset.placeholder, allowClear: !this.required });
+            $('select.sk-select2').each(function() {
+                $(this).select2({ width: '100%', placeholder: this.dataset.placeholder });
             });
+
+            // ── Approver berurutan ──
+            const PEOPLE = @json($people);
+            const MAX_APPROVERS = {{ \App\Models\SkLetter::MAX_APPROVERS }};
+            let approvers = @json($approverIds).filter(id => PEOPLE[id]);
+            function renderApprovers() {
+                document.getElementById('approver-list').innerHTML = approvers.map((id, i) => {
+                    const p = PEOPLE[id];
+                    return `<li><span class="ba-num" aria-hidden="true">${i + 1}</span>
+                        <span class="ba-who"><strong>${esc(p.name)}</strong><small>${esc(p.sub || '')}</small></span>
+                        <span class="ba-acts">
+                            <button type="button" class="ba-icon" data-move="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Naikkan ${esc(p.name)}"><i class="fas fa-arrow-up" aria-hidden="true"></i></button>
+                            <button type="button" class="ba-icon" data-move="1" data-i="${i}" ${i === approvers.length - 1 ? 'disabled' : ''} aria-label="Turunkan ${esc(p.name)}"><i class="fas fa-arrow-down" aria-hidden="true"></i></button>
+                            <button type="button" class="ba-icon" data-remove="${i}" aria-label="Hapus ${esc(p.name)} dari approver"><i class="fas fa-xmark" aria-hidden="true"></i></button>
+                        </span></li>`;
+                }).join('');
+                document.getElementById('approver-empty').textContent = approvers.length
+                    ? `${approvers.length} approver. Urutan bisa diubah dengan tombol panah.`
+                    : `Belum ada approver. Maksimal ${MAX_APPROVERS}.`;
+                const box = document.getElementById('approver-hidden');
+                box.innerHTML = '';
+                approvers.forEach(id => { const h = document.createElement('input'); h.type = 'hidden'; h.name = 'approvers[]'; h.value = id; box.appendChild(h); });
+                $('#approver-select option').each(function() { this.disabled = !!this.value && approvers.includes(this.value); });
+            }
+            $('#approver-select').select2({ width: '100%', placeholder: 'Pilih karyawan sebagai approver berikutnya' }).on('select2:select', function(e) {
+                const id = e.params.data.id;
+                $(this).val('').trigger('change.select2');
+                if (!id || approvers.includes(id)) return;
+                if (approvers.length >= MAX_APPROVERS) return Swal.fire({ icon: 'info', title: `Maksimal ${MAX_APPROVERS} approver` });
+                approvers.push(id); renderApprovers();
+            });
+            document.getElementById('approver-list').addEventListener('click', e => {
+                const mv = e.target.closest('[data-move]');
+                if (mv) {
+                    const i = +mv.dataset.i, j = i + +mv.dataset.move;
+                    [approvers[i], approvers[j]] = [approvers[j], approvers[i]];
+                    renderApprovers();
+                    document.querySelectorAll('#approver-list li')[j]?.querySelector(`[data-move="${mv.dataset.move}"]:not(:disabled)`)?.focus();
+                    return;
+                }
+                const rm = e.target.closest('[data-remove]');
+                if (rm) { approvers.splice(+rm.dataset.remove, 1); renderApprovers(); }
+            });
+            renderApprovers();
             $('#sk_type_id').on('change', () => { collect(); render(); });
+            // Jenis karyawan baru menentukan kolom gaji (DW: daily rate; selain DW: gaji pokok + tunjangan jabatan)
+            $(peopleEl).on('change', 'select[name$="[new_status_employee]"]', () => { collect(); render(); });
             peopleEl.addEventListener('click', e => {
                 const b = e.target.closest('[data-remove-person]'); if (!b) return;
                 collect(); rows.splice(+b.dataset.removePerson, 1); render();
@@ -346,7 +396,8 @@
 
             document.getElementById('sk-form').addEventListener('submit', e => {
                 collect();
-                if (!rows.length) { e.preventDefault(); $('#add-employee').select2('open'); $('#people-empty').text('Tambahkan minimal satu karyawan sebelum menyimpan.'); }
+                if (!rows.length) { e.preventDefault(); $('#add-employee').select2('open'); $('#people-empty').text('Tambahkan minimal satu karyawan sebelum menyimpan.'); return; }
+                if (!approvers.length) { e.preventDefault(); $('#approver-select').select2('open'); document.getElementById('approver-empty').textContent = 'Pilih minimal satu approver sebelum menyimpan.'; }
             });
 
             render();

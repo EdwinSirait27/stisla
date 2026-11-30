@@ -18,6 +18,7 @@ use App\Http\Controllers\DashboardSupervisorController;
 use App\Http\Controllers\UserprofileController;
 use App\Http\Controllers\DashManagerController;
 use App\Http\Controllers\AttendanceMobileController;
+use App\Http\Controllers\AttendancePointController;
 use App\Http\Controllers\OvertimeAttendanceMobileController;
 use App\Http\Controllers\RegisteredDeviceController;
 use App\Http\Controllers\RosterSettingController;
@@ -68,6 +69,7 @@ use App\Http\Controllers\ToilSettingController;
 use App\Http\Controllers\AssetCategoriesController;
 use App\Http\Controllers\OvertimesubmissionsController;
 use App\Http\Controllers\SkLetterController;
+use App\Http\Controllers\OfferingLetterController;
 use App\Http\Controllers\UserrnrController;
 use App\Http\Controllers\EmployeeSalaryController;
 use App\Http\Controllers\PayrollPeriodController;
@@ -513,6 +515,17 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::put('/Position/{hashedId}', [PositionController::class, 'update'])->name('Position.update');
         Route::get('/positions/positions', [PositionController::class, 'getPositions'])->name('positions.positions');
     });
+    // ── Attendance Mobile Setting: titik absen karyawan location_flexible ──
+    Route::prefix('attendance-mobile-setting')->name('attendancepoint.')
+        ->middleware(['permission:ManageAttendanceMobileSetting'])->group(function () {
+            Route::get('/', [AttendancePointController::class, 'index'])->name('index');
+            Route::get('/create', [AttendancePointController::class, 'create'])->name('create');
+            Route::post('/', [AttendancePointController::class, 'store'])->name('store');
+            Route::get('/{id}/edit', [AttendancePointController::class, 'edit'])->name('edit');
+            Route::put('/{id}', [AttendancePointController::class, 'update'])->name('update');
+            Route::post('/{id}/toggle', [AttendancePointController::class, 'toggle'])->name('toggle');
+            Route::delete('/{id}', [AttendancePointController::class, 'destroy'])->name('destroy');
+        });
     // Route::group(['middleware' => ['permission:ManageAttendanceMobile']], function () {
         Route::get('/AttendanceMobile', [AttendanceMobileController::class, 'index'])
             ->name('pages.AttendanceMobile');
@@ -1199,6 +1212,28 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::get('SkLetters/{skLetter}/pdf', [SkLetterController::class, 'viewPdf'])->name('SkLetters.pdf');
         Route::post('/SkLetters/{skletter}/approve', [SkLetterController::class, 'approve'])->middleware('throttle:30,1')->name('SkLetters.approve');
         Route::post('/SkLetters/{skletter}/return', [SkLetterController::class, 'returnDraft'])->middleware('throttle:30,1')->name('SkLetters.return');
+    });
+
+    // ── Offering letter (modul sendiri karena memuat gaji) ──
+    // Akses dicek di controller: ManageOfferingLetter (kelola), ViewOfferingLetter (lihat), approver 2/3 yang dipilih
+    Route::prefix('offering-letters')->name('offeringletter.')->middleware(['auth'])->group(function () {
+        Route::get('/', [OfferingLetterController::class, 'index'])->name('index');
+        Route::get('/create', [OfferingLetterController::class, 'create'])->name('create');
+        Route::post('/', [OfferingLetterController::class, 'store'])->name('store');
+        Route::get('/{id}', [OfferingLetterController::class, 'show'])->name('show');
+        Route::get('/{id}/edit', [OfferingLetterController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [OfferingLetterController::class, 'update'])->name('update');
+        Route::get('/{id}/pdf', [OfferingLetterController::class, 'pdf'])->name('pdf');
+        Route::post('/{id}/submit', [OfferingLetterController::class, 'submit'])->name('submit');
+        Route::post('/{id}/approve', [OfferingLetterController::class, 'approve'])->middleware('throttle:30,1')->name('approve');
+        Route::post('/{id}/return', [OfferingLetterController::class, 'returnDraft'])->middleware('throttle:30,1')->name('return');
+        Route::post('/{id}/cancel', [OfferingLetterController::class, 'cancel'])->name('cancel');
+        Route::put('/{id}/delivery', [OfferingLetterController::class, 'delivery'])->name('delivery');
+        Route::post('/{id}/send', [OfferingLetterController::class, 'sendToCandidate'])->middleware('throttle:10,1')->name('send');
+        Route::post('/{id}/signed', [OfferingLetterController::class, 'uploadSigned'])->middleware('throttle:10,1')->name('signed.upload');
+        Route::get('/{id}/signed', [OfferingLetterController::class, 'signedPdf'])->name('signed');
+        Route::put('/{id}/employee', [OfferingLetterController::class, 'linkEmployee'])->name('employee');
+        Route::post('/{id}/transfer', [OfferingLetterController::class, 'transfer'])->middleware('throttle:10,1')->name('transfer');
     });
 });
 

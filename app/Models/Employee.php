@@ -155,7 +155,7 @@ class Employee extends Model
     /** Tipe absen lewat aplikasi mobile. */
     public const ATTENDANCE_STORE_BOUND       = 'store_bound';       // wajib di radius store utama
     public const ATTENDANCE_FLEXIBLE          = 'flexible';          // radius store mana pun yang ditugaskan
-    public const ATTENDANCE_LOCATION_FLEXIBLE = 'location_flexible'; // dari mana saja, di luar store ditandai
+    public const ATTENDANCE_LOCATION_FLEXIBLE = 'location_flexible'; // hanya di titik absen (Attendance Mobile Setting)
     public const ATTENDANCE_EXEMPT            = 'exempt';            // tidak wajib absen
 
     public static function getAttendanceTypeOptions()
@@ -163,7 +163,7 @@ class Employee extends Model
         return [
             self::ATTENDANCE_STORE_BOUND       => 'Terikat lokasi: absen lewat aplikasi harus di radius store utama',
             self::ATTENDANCE_FLEXIBLE          => 'Multi-store: absen di radius store mana pun yang ditugaskan',
-            self::ATTENDANCE_LOCATION_FLEXIBLE => 'Bebas lokasi: absen dari mana saja, absen di luar store ditandai untuk HR',
+            self::ATTENDANCE_LOCATION_FLEXIBLE => 'Titik absen: absen hanya di radius titik yang diatur di Attendance Mobile Setting',
             self::ATTENDANCE_EXEMPT            => 'Tidak wajib absen: untuk direksi/petinggi, absen lewat aplikasi dinonaktifkan',
         ];
     }
@@ -173,7 +173,7 @@ class Employee extends Model
         return [
             self::ATTENDANCE_STORE_BOUND       => 'Terikat lokasi',
             self::ATTENDANCE_FLEXIBLE          => 'Multi-store',
-            self::ATTENDANCE_LOCATION_FLEXIBLE => 'Bebas lokasi',
+            self::ATTENDANCE_LOCATION_FLEXIBLE => 'Titik absen',
             self::ATTENDANCE_EXEMPT            => 'Tidak wajib absen',
         ];
     }
@@ -548,6 +548,11 @@ public function atasan()
 public function contracts()
 {
     return $this->hasMany(Contract::class, 'employee_id', 'id');
+}
+public function attendancePoints()
+{
+    return $this->belongsToMany(AttendancePoint::class, 'attendance_point_employee', 'employee_id', 'attendance_point_id')
+        ->using(AttendancePointEmployee::class)->withTimestamps();
 }
 public function bawahan()
 {

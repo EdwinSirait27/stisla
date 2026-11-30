@@ -45,6 +45,8 @@
             5=>'Mei',6=>'Juni',7=>'Juli',8=>'Agustus',
             9=>'September',10=>'Oktober',11=>'November',12=>'Desember',
         ];
+        // Dari modul Offering Letter: penempatan, tanggal bergabung & point of hire yang ditawarkan
+        $offer = $offer ?? [];
         $formatTgl = function ($dateStr) use ($bulan) {
             if (!$dateStr) return '-';
             $d = \Carbon\Carbon::parse($dateStr);
@@ -60,7 +62,7 @@
         $position    = $employee->primaryPosition->first();
         $department  = $employee->primaryDepartment->first();
         $store       = $employee->primaryStore->first();
-        $grading     = $employee->grading->grading_name;
+        $grading     = $employee->grading;
         $dailyRate   = $salary?->daily_rate ?? 0;
         $totalGross  = $dailyRate;
     @endphp
@@ -123,10 +125,7 @@
                 <td class="col-label">Departement</td>
                 <td class="col-sep">:</td>
                 <td>
-    {{ $employee->department->isNotEmpty() 
-        ? $employee->department->pluck('department_name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['department'] ?? null) ?: ($employee->department->isNotEmpty() ? $employee->department->pluck('department_name')->implode(', ') : '-') }}
 </td>
             </tr>
             <tr>
@@ -135,10 +134,7 @@
                 <td class="col-sep">:</td>
                 {{-- <td>{{ $position?->first()?->name ?? '-' }}</td> --}}
                         <td>
-    {{ $employee->position->isNotEmpty() 
-        ? $employee->position->pluck('name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['position'] ?? null) ?: ($employee->position->isNotEmpty() ? $employee->position->pluck('name')->implode(', ') : '-') }}
 </td>
             </tr>
             <tr>
@@ -159,10 +155,7 @@
                 <td class="col-sep">:</td>
                 {{-- <td>{{ $store->name ?? '-' }}</td> --}}
                      <td>
-    {{ $employee->store->isNotEmpty() 
-        ? $employee->store->pluck('name')->implode(', ') 
-        : '-' 
-    }}
+    {{ ($offer['store'] ?? null) ?: ($employee->store->isNotEmpty() ? $employee->store->pluck('name')->implode(', ') : '-') }}
 </td>
                 
             </tr>
@@ -170,7 +163,7 @@
                 <td class="col-no">6.</td>
                 <td class="col-label">Point Of Hire</td>
                 <td class="col-sep">:</td>
-                <td>{{ $employee->point_of_hire ?? '-' }}</td>
+                <td>{{ ($offer['poh'] ?? null) ?: ($employee->point_of_hire ?? '-') }}</td>
             </tr>
             <tr>
                 <td class="col-no">7.</td>
@@ -186,12 +179,12 @@
             <tr>
                 <td class="col-label">Upah Harian</td>
                 <td class="col-sep">:</td>
-                <td>RP. {{ $formatRupiah($dailyRate) }}</td>
+                <td>{{ $formatRupiah($dailyRate) }}</td>
             </tr>
             <tr class="salary-total">
                 <td class="col-label">Total Gaji Gross</td>
                 <td class="col-sep">:</td>
-                <td>RP. {{ $formatRupiah($dailyRate) }} x hari kerja</td>
+                <td>{{ $formatRupiah($dailyRate) }} x hari kerja</td>
             </tr>
         </table>
 
@@ -224,7 +217,7 @@
                 <td class="col-no">12.</td>
                 <td class="col-label">Tanggal Mulai Kerja</td>
                 <td class="col-sep">:</td>
-                <td><strong>{{ $formatTgl($employee->join_date) }}</strong></td>
+                <td><strong>{{ $formatTgl($offer['join_date'] ?? $employee->join_date) }}</strong></td>
             </tr>
             <tr>
                 <td class="col-no">13.</td>

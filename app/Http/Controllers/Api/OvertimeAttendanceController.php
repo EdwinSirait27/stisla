@@ -189,7 +189,8 @@ class OvertimeAttendanceController extends Controller
             }
 
             // Lembur bebas lokasi untuk semua karyawan: lokasi hanya dicatat, tidak pernah menolak
-            $location = $this->resolveLocation($employee, (float) $request->latitude, (float) $request->longitude, self::LOCATION_MODE);
+            // Lembur: boleh dari mana saja (bukan aturan titik absen location_flexible)
+            $location = $this->resolveLocation($employee, (float) $request->latitude, (float) $request->longitude, self::LOCATION_ANYWHERE);
 
             $face = $this->verifyFace($request->file('photo'), $employee->photos);
             if (!$face['success']) {

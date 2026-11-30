@@ -1520,6 +1520,17 @@
                                 <label for="shiftEnd"><span class="js-split-label" data-normal="Jam pulang" data-split="Pulang blok 2">Jam pulang</span> <span class="emp-req" aria-hidden="true">*</span></label>
                                 <input type="time" id="shiftEnd" class="emp-input" required>
                             </div>
+                            <div class="emp-field">
+                                <label for="shiftRestStart">Istirahat mulai</label>
+                                <input type="time" id="shiftRestStart" class="emp-input">
+                            </div>
+                            <div class="emp-field">
+                                <label for="shiftRestEnd">Istirahat selesai</label>
+                                <input type="time" id="shiftRestEnd" class="emp-input">
+                            </div>
+                            <div class="emp-field is-wide">
+                                <span class="emp-help" style="margin-top:0">Opsional, untuk informasi karyawan di roster dan aplikasi. Tidak diabsen dan tidak mengurangi durasi kerja.</span>
+                            </div>
                         </div>
                         <div class="sh-preview" id="preview" aria-live="polite">
                             <div id="previewText">Isi jam masuk dan pulang.</div>
@@ -1593,14 +1604,16 @@
                     { data: 'store_name', name: 'store_name', render: d => `<span class="pr-cell-name">${esc(d)}</span>` },
                     { data: 'shift_name', name: 'shifts_tables.shift_name', render: (d, t, r) => `<span class="sh-code" title="Kode di template roster">${esc(r.code)}</span><span class="pr-cell-name" style="display:inline">${esc(d)}</span>` },
                     { data: 'start_time', name: 'shifts_tables.start_time', searchable: false, render: (d, t, r) => {
+                        // Jam istirahat (informasi), ditampilkan di bawah jam kerja
+                        const rest = r.rest_start && r.rest_end ? `<span class="pr-cell-sub">Istirahat ${esc(r.rest_start)}–${esc(r.rest_end)}</span>` : '';
                         if (r.is_split) {
                             const ss = splitSpan(r.start_time, r.break_start, r.break_end, r.end_time);
                             const txt = `${esc(r.start_time)}–${esc(r.break_start)} / ${esc(r.break_end)}–${esc(r.end_time)}`;
-                            return `<span class="sh-time">${txt}</span><span class="sh-night">split</span>${ss ? `<span class="pr-cell-sub">${ss.label}</span>${barHtml(ss)}` : ''}`;
+                            return `<span class="sh-time">${txt}</span><span class="sh-night">split</span>${ss ? `<span class="pr-cell-sub">${ss.label}</span>${barHtml(ss)}` : ''}${rest}`;
                         }
                         const sp = span(r.start_time, r.end_time);
-                        if (!sp) return `<span class="sh-time">${esc(r.start_time)}–${esc(r.end_time)}</span>`;
-                        return `<span class="sh-time">${esc(r.start_time)}–${esc(r.end_time)}</span>${sp.night ? '<span class="sh-night">lintas hari</span>' : ''}<span class="pr-cell-sub">${sp.label}</span>${barHtml(sp)}`;
+                        if (!sp) return `<span class="sh-time">${esc(r.start_time)}–${esc(r.end_time)}</span>${rest}`;
+                        return `<span class="sh-time">${esc(r.start_time)}–${esc(r.end_time)}</span>${sp.night ? '<span class="sh-night">lintas hari</span>' : ''}<span class="pr-cell-sub">${sp.label}</span>${barHtml(sp)}${rest}`;
                     } },
                     { data: 'roster_count', name: 'roster_count', searchable: false, render: (d, t, r) => d > 0
                         ? `<span class="sh-use">${n(d)} jadwal</span><span class="pr-cell-sub">terakhir ${esc(fmtDate(r.last_used))}</span>`
@@ -1673,6 +1686,7 @@
                     $('#shiftName').val(r?.shift_name ?? ''); $('#shiftStart').val(r?.start_time ?? ''); $('#shiftEnd').val(r?.end_time ?? '');
                     $('#shiftSplit').prop('checked', !!r?.is_split);
                     $('#shiftBreakStart').val(r?.break_start ?? ''); $('#shiftBreakEnd').val(r?.break_end ?? '');
+                    $('#shiftRestStart').val(r?.rest_start ?? ''); $('#shiftRestEnd').val(r?.rest_end ?? '');
                     const used = r?.roster_count || 0;
                     $('#usageWarn').prop('hidden', !used).text(used ? `Dipakai di ${n(used)} jadwal roster. Lokasinya tidak bisa dipindah, dan jam baru berlaku untuk semua jadwal tersebut.` : '');
                     preview(); $m.modal('show');
@@ -1691,6 +1705,7 @@
                     const split = $('#shiftSplit').is(':checked');
                     if (split && !$('#shiftBreakStart').val()) miss.push('pulang blok 1');
                     if (split && !$('#shiftBreakEnd').val()) miss.push('masuk blok 2');
+                    if (!!$('#shiftRestStart').val() !== !!$('#shiftRestEnd').val()) miss.push('istirahat mulai dan selesai (isi keduanya, atau kosongkan keduanya)');
                     if (miss.length) return Swal.fire({ icon: 'error', title: 'Belum lengkap', text: 'Isi dulu: ' + miss.join(', ') + '.' });
                     const $b = $('#btnSave').prop('disabled', true).text('Menyimpan');
                     $.ajax({
@@ -1698,7 +1713,8 @@
                         type: id ? 'PUT' : 'POST',
                         headers: { 'X-CSRF-TOKEN': '{{ csrf_token() }}', Accept: 'application/json' },
                         data: { store_id: $('#shiftStore').val(), shift_name: $('#shiftName').val(), start_time: $('#shiftStart').val(), end_time: $('#shiftEnd').val(),
-                            is_split: split ? 1 : 0, break_start: split ? $('#shiftBreakStart').val() : '', break_end: split ? $('#shiftBreakEnd').val() : '' },
+                            is_split: split ? 1 : 0, break_start: split ? $('#shiftBreakStart').val() : '', break_end: split ? $('#shiftBreakEnd').val() : '',
+                            rest_start: $('#shiftRestStart').val() || '', rest_end: $('#shiftRestEnd').val() || '' },
                     })
                         .done(res => { $m.modal('hide'); table.ajax.reload(null, false); Swal.fire({ icon: 'success', title: 'Tersimpan', text: res.message, timer: 2200 }); })
                         .fail(x => Swal.fire({ icon: 'error', title: 'Tidak bisa disimpan', text: x.responseJSON?.errors ? Object.values(x.responseJSON.errors).flat().join('\n') : (x.responseJSON?.message ?? 'Terjadi kesalahan.') }))

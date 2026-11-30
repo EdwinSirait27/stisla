@@ -38,7 +38,7 @@ use Carbon\Carbon;
 //             ->groupBy('employee_id');
 
 //         // ── Roster Work + Cuti + PH ──
-//         $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+//         $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
 //             ->whereIn('employee_id', $employeeIds)
 //             ->whereBetween('date', [$startDate, $endDate])
 //             ->whereIn('day_type', ['Work', 'Leave', 'Cuti Melahirkan', 'Public Holiday'])
@@ -235,7 +235,7 @@ class FingerprintRecapCalculator
             ->groupBy('employee_id');
 
         // ── Roster Work + Cuti + PH ──
-        $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+        $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
             ->whereIn('employee_id', $employeeIds)
             ->whereBetween('date', [$startDate, $endDate])
             ->whereIn('day_type', ['Work', 'Leave', 'Cuti Melahirkan', 'Public Holiday'])

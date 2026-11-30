@@ -6,7 +6,7 @@
     <style>
         /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand · redesign: full
          * paper: oklch(98.4% 0.004 265) · accent: oklch(61% 0.17 276) · display: Nunito · body: Nunito
-         * nav: kept (Stisla shell) · signature: where this person sits today: placement, who approves them, contract clock, pay in force · states: manage vs SPV/view (sensitive hidden), no atasan, no salary, scheduled salary, resign
+         * nav: kept (Stisla shell) · signature: where this person sits today: placement, who approves them, contract clock (pay is never shown here; it lives in Employee Salary) · states: manage vs SPV/view (sensitive hidden), no atasan, resign
          * axes: light/rounded-sans/chromatic-indigo · posture: app · contrast: pass · v2.0.0 */
         /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: R, two columns of panels; the facts strip carries the one-glance answer */
         :root {
@@ -1066,10 +1066,6 @@
             height: 100%;
         }
 
-        .emp-money {
-            font-variant-numeric: tabular-nums;
-        }
-
         /* Form */
         .emp-form-grid {
             display: grid;
@@ -1558,43 +1554,6 @@
                                 {!! $row('Nomor rekening', $acct) !!}
                                 {!! $row('Group', $emp->group ? trim($emp->group->group_name . ' ' . $emp->group->remark) : null) !!}
                             </dl>
-                        </section>
-                    @endif
-
-                    @if ($salary || $scheduledSalary)
-                        <section class="pr-panel" aria-labelledby="sec-salary">
-                            <div class="pr-panel-head">
-                                <div>
-                                    <h2 class="pr-panel-title" id="sec-salary">Gaji yang berlaku</h2>
-                                    <span class="pr-panel-sub">{{ $salary ? 'Sejak ' . $fmt($salary->effective_date) : 'Belum ada gaji yang berlaku' }}</span>
-                                </div>
-                                @can('employee.salary.view')
-                                    <a href="{{ route('employeesalary.index') }}" class="pr-btn pr-btn-sm">Data gaji</a>
-                                @endcan
-                            </div>
-                            @if ($salary)
-                                <dl class="emp-dl emp-money">
-                                    @if ($isDw)
-                                        {!! $row('Tarif harian', $rp($salary->daily_rate)) !!}
-                                    @else
-                                        {!! $row('Gaji pokok', $rp($salary->basic_salary)) !!}
-                                        {!! $row('Tunjangan jabatan', $rp($salary->position_allowance)) !!}
-                                    @endif
-                                    {!! $row('Tunjangan (makan, rumah, transport)', $rp($salary->meal_allowance + $salary->house_allowance + $salary->transport_allowance)) !!}
-                                    {!! $row('Potongan BPJS', $rp($salary->bpjs_kesehatan + $salary->bpjs_ketenagakerjaan)) !!}
-                                </dl>
-                            @endif
-                            @if ($scheduledSalary)
-                                <p class="pr-note">Perubahan terjadwal mulai {{ $fmt($scheduledSalary->effective_date) }}.</p>
-                            @endif
-                        </section>
-                    @elseif (auth()->user()->can('employee.salary.view'))
-                        <section class="pr-panel" aria-labelledby="sec-salary">
-                            <div class="pr-panel-head"><h2 class="pr-panel-title" id="sec-salary">Gaji yang berlaku</h2></div>
-                            <p class="pr-empty-note">
-                                Belum ada data gaji, jadi payroll karyawan ini tidak bisa di-generate.
-                                @can('employee.salary.create')<a href="{{ route('employeesalary.create', ['employee_id' => $emp->id]) }}">Isi gaji sekarang</a>.@endcan
-                            </p>
                         </section>
                     @endif
 

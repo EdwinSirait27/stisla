@@ -1,12 +1,10 @@
 {{--
-    Pengingat SK untuk dashboard: SK yang sedang menunggu persetujuan saya (approver 2/3 yang dipilih di SK).
+    Pengingat SK untuk dashboard: SK yang sedang menunggu persetujuan saya (giliran saya di urutan approver SK).
     Hanya tampil kalau ada. Approver sering tidak punya menu SK, jadi ini jalan masuknya.
 --}}
 @php
     $skMe = auth()->user()?->employee;
-    $skTurn = $skMe ? \App\Models\SkLetter::with(['sktype:id,sk_name', 'employees:id,employee_name'])
-        ->where(fn($q) => $q->where(fn($w) => $w->where('status', 'Approved HR')->where('approver_2', $skMe->id))
-            ->orWhere(fn($w) => $w->where('status', 'Approved Director')->where('approver_3', $skMe->id)))
+    $skTurn = $skMe ? \App\Models\SkLetter::myTurnQuery($skMe)->with(['sktype:id,sk_name', 'employees:id,employee_name'])
         ->orderBy('approver_1_at')->limit(5)->get() : collect();
 @endphp
 

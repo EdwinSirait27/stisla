@@ -1,123 +1,120 @@
 <?php
+
 namespace App\Models;
+
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Ramsey\Uuid\Uuid;
-use Spatie\Activitylog\Traits\LogsActivity;
 use Spatie\Activitylog\LogOptions;
-use App\Models\Sktype;
-use App\Models\Company;
+use Spatie\Activitylog\Traits\LogsActivity;
+
+/**
+ * Surat Keputusan (SK). Alur & penerapan: App\Services\SkLetterService.
+ *
+ * Persetujuan berurutan seperti Berita Acara: approver_ids (urutan dari form) → sk_letter_approvals per putaran.
+ * approver_1 / approver_1_at / approver_1_signature = HR yang mengajukan (pengaju) dan tanda tangannya.
+ * Nomor: {urut}/{singkatan jenis}-{singkatan perusahaan}/{bulan romawi}/{tahun}, urut per perusahaan per tahun.
+ */
 class SkLetter extends Model
 {
     use HasFactory, LogsActivity;
+
     protected $table = 'sk_letters';
     public $incrementing = false;
     protected $keyType = 'string';
-    public static function getRomanMonth($month): string
-    {
-        $map = [
-            1 => 'I',
-            2 => 'II',
-            3 => 'III',
-            4 => 'IV',
-            5 => 'V',
-            6 => 'VI',
-            7 => 'VII',
-            8 => 'VIII',
-            9 => 'IX',
-            10 => 'X',
-            11 => 'XI',
-            12 => 'XII',
-        ];
-        return $map[$month] ?? '';
-    }
- 
-    protected static function booted()
-{
-    static::creating(function ($model) {
 
-        if (!$model->getKey()) {
-            $model->{$model->getKeyName()} = Uuid::uuid7()->toString();
-        }
+    /** Disetujui semua approver (SK sah, perubahan diterapkan). */
+    public const FINAL_STATUS = 'Approved';
+    /** Isi SK masih bisa diubah. */
+    public const EDITABLE = ['Draft', 'Revision'];
+    public const MAX_APPROVERS = 10;
 
-        $year  = now()->year;
-        $month = now()->month;
-
-        $romanMonth = self::getRomanMonth($month);
-
-        $skType  = Sktype::find($model->sk_type_id);
-        $company = Company::find($model->company_id);
-
-        $skTypeName  = strtoupper($skType?->nickname ?? 'SK');
-        $companyName = strtoupper($company?->nickname ?? 'COMP');
-
-        $count = self::whereYear('created_at', $year)
-            ->where('company_id', $model->company_id)
-            ->lockForUpdate()
-            ->count() + 1;
-
-        $number = str_pad($count, 3, '0', STR_PAD_LEFT);
-
-        $model->sk_number =
-            "{$number}/{$skTypeName}-{$companyName}/{$romanMonth}/{$year}";
-    });
-}
-    protected $casts = [
-        'effective_date'   => 'date',
-        'inactive_date'    => 'date',
-        'approver_1_at'    => 'datetime',
-        'approver_2_at'    => 'datetime',
-        'approver_3_at'    => 'datetime',
-        'returned_at'      => 'datetime',
-        'completed_at'     => 'datetime',
-        ];
-    protected $fillable = [
-        'sk_type_id',
-        'title',
-        'sk_number',
-        'company_id',
-        'approver_1',
-        'approver_2',
-        'approver_3',
-        'approver_1_at',
-        'approver_2_at',
-        'approver_3_at',
-        'effective_date',
-        'location',
-        'inactive_date',
-        'status',
-        'menetapkan_text',
-        'notes',
-        'approver_1_signature',
-        'approver_2_signature',
-        'approver_3_signature',
-        'returned_note',
-        'returned_by',
-        'returned_at',
-        'completed_at',
+    public const STATUS_LABELS = [
+        'Draft'     => 'Draft',
+        'Pending'   => 'Menunggu persetujuan',
+        'Revision'  => 'Dikembalikan',
+        'Approved'  => 'Disetujui',
+        'Cancelled' => 'Dibatalkan',
     ];
 
-    /** Status "sudah disetujui penuh" (nama lama dipertahankan supaya data lama tetap terbaca). */
-    public const FINAL_STATUS = 'Approved Managing Director';
+    protected $fillable = [
+        'sk_type_id', 'title', 'sk_number', 'company_id',
+        'approver_1', 'approver_2', 'approver_3', 'approver_1_at', 'approver_2_at', 'approver_3_at',
+        'approver_ids', 'round',
+        'effective_date', 'location', 'inactive_date', 'status', 'menetapkan_text', 'notes',
+        'approver_1_signature', 'approver_2_signature', 'approver_3_signature',
+        'returned_note', 'returned_by', 'returned_at', 'completed_at',
+    ];
+
+    protected $casts = [
+        'effective_date' => 'date',
+        'inactive_date'  => 'date',
+        'approver_1_at'  => 'datetime',
+        'approver_2_at'  => 'datetime',
+        'approver_3_at'  => 'datetime',
+        'returned_at'    => 'datetime',
+        'completed_at'   => 'datetime',
+        'approver_ids'   => 'array',
+        'round'          => 'integer',
+    ];
+
+    public static function getRomanMonth($month): string
+    {
+        return [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'][(int) $month] ?? '';
+    }
 
     /**
-     * Alur approval per SK: Draft → HR mengajukan (approver_1, status Approved HR) → approver_2
-     * (status Approved Director, kalau ada approver_3) → approver_3 → disetujui penuh.
-     * Langkah aktif: [kolom approver, kolom waktu] atau null kalau tidak sedang menunggu.
+     * Nomor berikutnya untuk perusahaan & tahun ini (dipanggil di dalam transaksi).
+     * Memakai urutan terbesar yang sudah ada (bukan jumlah baris), jadi nomor tidak bisa kembar.
      */
-    public function currentStep(): ?array
+    public static function nextNumber(string $companyId, ?string $typeId, ?string $exceptId = null): string
     {
-        return match ($this->status) {
-            'Approved HR'       => ['approver_2', 'approver_2_at'],
-            'Approved Director' => ['approver_3', 'approver_3_at'],
-            default             => null,
-        };
+        $year = now()->year;
+        $last = self::where('company_id', $companyId)->whereYear('created_at', $year)
+            ->when($exceptId, fn($q) => $q->where('id', '!=', $exceptId))->lockForUpdate()
+            ->pluck('sk_number')->map(fn($n) => (int) explode('/', (string) $n)[0])->max() ?? 0;
+        $type = strtoupper(Sktype::find($typeId)?->nickname ?: 'SK');
+        $company = strtoupper(Company::find($companyId)?->nickname ?: 'COMP');
+
+        return str_pad($last + 1, 3, '0', STR_PAD_LEFT) . "/{$type}-{$company}/" . self::getRomanMonth(now()->month) . "/{$year}";
+    }
+
+    protected static function booted()
+    {
+        static::creating(function ($model) {
+            if (!$model->getKey()) {
+                $model->{$model->getKeyName()} = Uuid::uuid7()->toString();
+            }
+            if (!$model->sk_number) {
+                $model->sk_number = self::nextNumber($model->company_id, $model->sk_type_id);
+            }
+        });
+    }
+
+    public function setTitleAttribute($value)
+    {
+        $this->attributes['title'] = $value === null ? null : mb_strtoupper($value);
+    }
+
+    // ── Persetujuan ──
+
+    public function approvals()
+    {
+        return $this->hasMany(SkLetterApproval::class, 'sk_letter_id', 'id');
+    }
+
+    /** Langkah yang sedang menunggu persetujuan (null kalau tidak ada). */
+    public function currentStep(): ?SkLetterApproval
+    {
+        if ($this->status !== 'Pending') return null;
+        return $this->relationLoaded('approvals')
+            ? $this->approvals->where('round', $this->round)->where('status', 'pending')->sortBy('sequence')->first()
+            : $this->approvals()->where('round', $this->round)->where('status', 'pending')->orderBy('sequence')->first();
     }
 
     public function currentApproverId(): ?string
     {
-        $step = $this->currentStep();
-        return $step ? $this->{$step[0]} : null;
+        return $this->currentStep()?->employee_id;
     }
 
     public function isFinal(): bool
@@ -125,250 +122,101 @@ class SkLetter extends Model
         return $this->status === self::FINAL_STATUS;
     }
 
-    /** Label untuk tampilan (nilai status di database tetap). */
+    public function isEditable(): bool
+    {
+        return in_array($this->status, self::EDITABLE, true);
+    }
+
     public function getStatusLabelAttribute(): string
     {
-        return match ($this->status) {
-            'Draft'             => $this->returned_at ? 'Dikembalikan' : 'Draft',
-            'Approved HR'       => 'Menunggu ' . ($this->approver2?->employee_name ?? 'approver 2'),
-            'Approved Director' => 'Menunggu ' . ($this->approver3?->employee_name ?? 'approver 3'),
-            self::FINAL_STATUS  => 'Disetujui',
-            'Cancelled'         => 'Dibatalkan',
-            default             => (string) $this->status,
-        };
+        if ($this->status === 'Pending') {
+            $who = $this->currentStep()?->employee?->employee_name;
+            return $who ? "Menunggu {$who}" : self::STATUS_LABELS['Pending'];
+        }
+        return self::STATUS_LABELS[$this->status] ?? (string) $this->status;
     }
-     public function setTitleAttribute($value)
-    {
-        $this->attributes['title'] = strtoupper($value);
-    }
+
     public static function getStatusOptions(): array
     {
+        return self::STATUS_LABELS;
+    }
+
+    /** SK yang sedang menunggu persetujuan karyawan ini. */
+    public static function myTurnQuery(Employee $me)
+    {
+        return self::where('status', 'Pending')
+            ->whereHas('approvals', fn($q) => $q->where('employee_id', $me->id)->where('status', 'pending')
+                ->whereColumn('sk_letter_approvals.round', 'sk_letters.round'));
+    }
+
+    /**
+     * Penanda tangan untuk kontrak yang dibuat dari SK ini (kontrak hanya punya 3 kolom approver):
+     * 1 = pengaju, 2 = approver pertama, 3 = approver terakhir (kalau lebih dari satu).
+     */
+    public function contractApproverSlots(): array
+    {
+        $steps = $this->approvals()->where('round', $this->round)->where('status', 'approved')->orderBy('sequence')->get();
+        $first = $steps->first();
+        $last = $steps->count() > 1 ? $steps->last() : null;
+
         return [
-            'Draft'                      => 'Draft',
-            'Approved HR'                => 'Menunggu approver 2',
-            'Approved Director'          => 'Menunggu approver 3',
-            'Approved Managing Director' => 'Disetujui',
-            'Cancelled'                  => 'Dibatalkan',
+            'approver_1' => $this->approver_1, 'approver_1_at' => $this->approver_1_at, 'approver_1_signature' => $this->approver_1_signature,
+            'approver_2' => $first?->employee_id, 'approver_2_at' => $first?->acted_at, 'approver_2_signature' => $first?->signature_path,
+            'approver_3' => $last?->employee_id, 'approver_3_at' => $last?->acted_at, 'approver_3_signature' => $last?->signature_path,
         ];
     }
-    public function skType()
-    {
-        return $this->belongsTo(Sktype::class, 'sk_type_id', 'id');
-    }
-    public function company()
-    {
-        return $this->belongsTo(Company::class, 'company_id', 'id');
-    }
-   
-    public function approver1()
-    {
-        return $this->belongsTo(Employee::class, 'approver_1', 'id');
-    }
-    public function approver2()
-    {
-        return $this->belongsTo(Employee::class, 'approver_2', 'id');
-    }
-    public function approver3()
-    {
-        return $this->belongsTo(Employee::class, 'approver_3', 'id');
-    }
+
+    // ── Relasi ──
+
+    public function skType()   { return $this->belongsTo(Sktype::class, 'sk_type_id', 'id'); }
+    public function company()  { return $this->belongsTo(Company::class, 'company_id', 'id'); }
+    /** HR yang mengajukan (penanda tangan pertama). */
+    public function approver1() { return $this->belongsTo(Employee::class, 'approver_1', 'id'); }
+    /** Kolom lama (sebelum persetujuan berurutan); dipertahankan untuk data lama. */
+    public function approver2() { return $this->belongsTo(Employee::class, 'approver_2', 'id'); }
+    public function approver3() { return $this->belongsTo(Employee::class, 'approver_3', 'id'); }
+
     public function employees()
     {
-        return $this->belongsToMany(
-            Employee::class,
-            'sk_letter_employees',
-            'sk_letter_id',
-            'employee_id'
-        )->using(SkLetterEmployee::class)
+        return $this->belongsToMany(Employee::class, 'sk_letter_employees', 'sk_letter_id', 'employee_id')
+            ->using(SkLetterEmployee::class)
             ->withPivot([
-                'id',
-                'previous_structure_id',
-                'new_structure_id',
-                'position_id',
-                'group_id',
-                'grading_id',
-                'department_id',
-                'basic_salary',
-                'positional_allowance',
-                'daily_rate',
-                'notes',
-                'previous_store_id',
-                'previous_status_employee',
-                'new_position_id',
-                'new_department_id',
-                'new_store_id',
-                'new_grading_id',
-                'new_group_id',
-                'new_status_employee',
-                'applied_at',
-                'salary_id',
+                'id', 'previous_structure_id', 'new_structure_id', 'position_id', 'group_id', 'grading_id', 'department_id',
+                'basic_salary', 'positional_allowance', 'daily_rate', 'notes', 'previous_store_id', 'previous_status_employee',
+                'new_position_id', 'new_department_id', 'new_store_id', 'new_grading_id', 'new_group_id', 'new_status_employee',
+                'applied_at', 'salary_id',
             ])
             ->withTimestamps();
     }
-    public function contracts()
-    {
-        return $this->hasMany(Contract::class, 'sk_letter_id', 'id');
-    }
-        public function menimbang()
-{
-    return $this->hasMany(SkMenimbang::class, 'sk_letter_id', 'id')
-                ->orderBy('order_no');
-}
 
-public function mengingat()
-{
-    return $this->hasMany(SkMengingat::class, 'sk_letter_id', 'id')
-                ->orderBy('order_no');
-}
+    public function contracts() { return $this->hasMany(Contract::class, 'sk_letter_id', 'id'); }
+    public function menimbang() { return $this->hasMany(SkMenimbang::class, 'sk_letter_id', 'id')->orderBy('order_no'); }
+    public function mengingat() { return $this->hasMany(SkMengingat::class, 'sk_letter_id', 'id')->orderBy('order_no'); }
+    public function keputusan() { return $this->hasMany(SkKeputusan::class, 'sk_letter_id', 'id')->orderBy('order_no'); }
 
-public function keputusan()
-{
-    return $this->hasMany(SkKeputusan::class, 'sk_letter_id', 'id')
-                ->orderBy('order_no');
-}
+    /**
+     * Log otomatis hanya untuk perubahan isi SK (dibuat / diubah). Langkah persetujuan dicatat oleh
+     * SkLetterService dengan kalimat sendiri. Gaji ada di tabel karyawan SK, tidak ikut tercatat.
+     */
     public function getActivitylogOptions(): LogOptions
-{
-    return LogOptions::defaults()
-        ->logFillable()
-        ->useLogName('SkLetter')
-        ->setDescriptionForEvent(function (string $eventName) {
+    {
+        $labels = [
+            'sk_type_id' => 'jenis', 'title' => 'judul', 'sk_number' => 'nomor', 'company_id' => 'perusahaan',
+            'effective_date' => 'tanggal berlaku', 'inactive_date' => 'berlaku sampai', 'location' => 'tempat ditetapkan',
+            'menetapkan_text' => 'menetapkan', 'notes' => 'catatan', 'approver_ids' => 'approver',
+        ];
 
-            $actor = auth()->user()?->employee?->employee_name
-                ?? auth()->user()?->name
-                ?? 'system';
-
-            $changes  = $this->getChanges();
-            $original = $this->getOriginal();
-
-            $relationNames = [
-                'sk_type_id' => fn($id) => optional(Sktype::find($id))->sk_name,
-                'company_id' => fn($id) => optional(Company::find($id))->name,
-                'approver_1' => fn($id) => optional(Employee::find($id))->employee_name,
-                'approver_2' => fn($id) => optional(Employee::find($id))->employee_name,
-                'approver_3' => fn($id) => optional(Employee::find($id))->employee_name,
-            ];
-
-            $fieldLabels = [
-                'sk_type_id'     => 'SK Type',
-                'title'          => 'Title',
-                'sk_number'      => 'SK Number',
-                'company_id'     => 'Company',
-                'approver_1'     => 'Approver HR',
-                'approver_2'     => 'Approver Director',
-                'approver_3'     => 'Approver Managing Director',
-                'approver_1_at'  => 'Approved HR At',
-                'approver_2_at'  => 'Approved Director At',
-                'approver_3_at'  => 'Approved Managing Director At',
-                'effective_date' => 'Effective Date',
-                'inactive_date'  => 'Inactive Date',
-                'status'         => 'Status',
-                'menetapkan_text'=> 'Menetapkan',
-                'location'       => 'Location',
-                'notes'          => 'Notes',
-            ];
-
-            $details = collect($changes)
-                ->map(function ($new, $field) use ($original, $relationNames, $fieldLabels) {
-
-                    $old = $original[$field] ?? 'null';
-
-                    $label = $fieldLabels[$field]
-                        ?? ucfirst(str_replace('_', ' ', $field));
-
-                    if (isset($relationNames[$field])) {
-
-                        $oldLabel = $relationNames[$field]($old) ?? $old;
-                        $newLabel = $relationNames[$field]($new) ?? $new;
-
-                        return "{$label}: {$oldLabel} → {$newLabel}";
-                    }
-
-                    return "{$label}: {$old} → {$new}";
-                })
-                ->implode(', ');
-
-            return match ($eventName) {
-
-                'created' =>
-                    "SK Letter created by {$actor}. {$details}",
-
-                'updated' =>
-                    "SK Letter updated by {$actor}. {$details}",
-
-                'deleted' =>
-                    "SK Letter deleted by {$actor}",
-
-                default =>
-                    "SK Letter {$eventName} by {$actor}",
-            };
-        });
+        return LogOptions::defaults()
+            ->logOnly(array_keys($labels))
+            ->logOnlyDirty()
+            ->dontSubmitEmptyLogs()
+            ->useLogName('SkLetter')
+            ->setDescriptionForEvent(function (string $event) use ($labels) {
+                $actor = auth()->user()?->employee?->employee_name ?? 'Sistem';
+                if ($event === 'created') return "SK {$this->sk_number} dibuat oleh {$actor}";
+                if ($event === 'deleted') return "SK {$this->sk_number} dihapus oleh {$actor}";
+                $fields = collect($this->getChanges())->keys()->map(fn($k) => $labels[$k] ?? null)->filter()->unique()->implode(', ');
+                return "SK {$this->sk_number} diubah oleh {$actor}" . ($fields ? " ({$fields})" : '');
+            });
+    }
 }
-
-}
-
-    // public function getActivitylogOptions(): LogOptions
-    // {
-    //     return LogOptions::defaults()
-    //         ->logFillable()
-    //         ->logOnlyDirty()
-    //         ->dontSubmitEmptyLogs()
-    //         ->useLogName('SkLetter')
-    //         ->setDescriptionForEvent(function (string $eventName) {
-    //             $actor = auth()->user()?->employee?->employee_name
-    //                 ?? auth()->user()?->name
-    //                 ?? 'system';
-    //             $changes  = $this->getChanges();
-    //             $original = $this->getOriginal();
-    //             $relationNames = [
-    //                 'sk_type_id'  => fn($id) => optional(Sktype::find($id))->sk_name,
-    //                 'company_id'  => fn($id) => optional(Company::find($id))->name,
-    //                 'approver_1'  => fn($id) => optional(Employee::find($id))->employee_name,
-    //                 'approver_2'  => fn($id) => optional(Employee::find($id))->employee_name,
-    //                 'approver_3'  => fn($id) => optional(Employee::find($id))->employee_name,
-    //             ];
-    //             $fieldLabels = [
-    //                 'sk_type_id'     => 'SK type',
-    //                 'title'            => 'Title',        // tambah
-    // 'sk_number'        => 'SK number',    // tambah
-    //                 'company_id'     => 'Company',
-    //                 'approver_1'     => 'Approver HR',
-    //                 'approver_2'     => 'Approver Director',
-    //                 'approver_3'     => 'Approver Managing Director',
-    //                 'approver_1_at'  => 'Approved HR at',
-    //                 'approver_2_at'  => 'Approved Director at',
-    //                 'approver_3_at'  => 'Approved Managing Director at',
-    //                 'effective_date' => 'Effective date',
-    //                 'inactive_date'  => 'Inactive date',
-    //                 'status'         => 'Status',
-    //                 'menetapkan_text'  => 'Menetapkan',  
-    //                   'location'         => 'Location',
-    //                 'notes'          => 'Notes',
-    //             ];
-    //             $changesInfo = '';
-    //             if ($eventName === 'updated' && !empty($changes)) {
-    //                 $details = collect($changes)
-    //                     ->map(function ($new, $field) use ($original, $relationNames, $fieldLabels) {
-    //                         $old   = $original[$field] ?? 'null';
-    //                         $label = $fieldLabels[$field] ?? ucfirst(str_replace('_', ' ', $field));
-
-    //                         if (isset($relationNames[$field])) {
-    //                             $oldLabel = $relationNames[$field]($old) ?? $old;
-    //                             $newLabel = $relationNames[$field]($new) ?? $new;
-    //                             return "{$label}: {$oldLabel} → {$newLabel}";
-    //                         }
-
-    //                         if ($old == $new) return null;
-    //                         return "{$label}: {$old} → {$new}";
-    //                     })
-    //                     ->filter()
-    //                     ->values()
-    //                     ->implode(', ');
-
-    //                 $changesInfo = $details ? "Changes: {$details}" : '';
-    //             }
-
-    //             return "SK Letter has been {$eventName} by {$actor}. {$changesInfo}";
-    //         });
-    // }
-
-     

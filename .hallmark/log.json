@@ -2,6 +2,47 @@
  {
   "mode": "redesign",
   "depth": "full",
+  "scope": "print",
+  "shape": "print letter",
+  "theme": "letterhead (SK PDF)",
+  "signature": "one letter that reads like a real offer, closing with every approver signature beside the candidate acceptance line",
+  "sections": [
+   "kop",
+   "title + number",
+   "recipient",
+   "A penempatan",
+   "B komponen upah (ruled pay box)",
+   "C ketentuan kerja",
+   "D fasilitas",
+   "closing",
+   "company + candidate signatures",
+   "approver signatures"
+  ],
+  "waived": [],
+  "prompt": "offering letter PDF was messy; follow SK PDF",
+  "date": "2026-11-29"
+ },
+ {
+  "mode": "build",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "signature": "each offering letter shows who it is for, the offer (placement, join date, pay) and where it is in its approval chain, and after issue whether pay reached Employee Salary",
+  "sections": [
+   "summary stats",
+   "status tabs + filters",
+   "letter list",
+   "form: employee, offer, pay by type, approvers",
+   "detail: offer, pay, approval steps, history"
+  ],
+  "waived": [],
+  "prompt": "offering letter module for DW and OJT with tiered approval like SK",
+  "date": "2026-11-29"
+ },
+ {
+  "mode": "redesign",
+  "depth": "full",
   "scope": "app",
   "shape": "app screen",
   "theme": "brand",

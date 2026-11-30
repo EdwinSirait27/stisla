@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\SkLetterApprovalMail;
 use App\Models\Contract;
 use App\Models\Employee;
 use App\Models\EmployeeDepartment;
@@ -10,28 +11,33 @@ use App\Models\EmployeeSalary;
 use App\Models\EmployeeStore;
 use App\Models\SkKeputusan;
 use App\Models\SkLetter;
+use App\Models\SkLetterApproval;
 use App\Models\SkLetterEmployee;
 use App\Models\SkMengingat;
 use App\Models\SkMenimbang;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Surat Keputusan (SK).
  *
- * Alur (approver dipilih per SK):
- *   Draft (HR menyusun; yang punya SubmitSkLetters bisa mengubah)
- *     → diajukan (permission SubmitSkLetters): approver_1 = pengaju, status "Approved HR", menunggu approver_2
- *     → approver_2 menyetujui: kalau ada approver_3 status "Approved Director", kalau tidak langsung final
- *     → approver_3 menyetujui: final ("Approved Managing Director" = disetujui penuh)
- *   Approver yang sedang mendapat giliran bisa mengembalikan ke Draft (alasan wajib); persetujuan
- *   dimulai lagi dari awal. Pemegang SubmitSkLetters bisa membatalkan selama belum final.
+ * Alur (persetujuan berurutan seperti Berita Acara):
+ *   Draft (pemegang ManageSkLetters + SubmitSkLetters menyusun & mengubah)
+ *     → diajukan (SubmitSkLetters): pengaju tercatat sebagai approver_1 (tanda tangan HR), putaran baru,
+ *       approver pertama mendapat giliran (status Pending)
+ *     → approver ke-1 → ke-2 → … (urutan dipilih di form, 1–10 orang) → Approved (sah)
+ *   Approver yang mendapat giliran bisa mengembalikan (alasan wajib) → Revision; setelah diperbaiki,
+ *   diajukan ulang sebagai putaran baru dan persetujuan dimulai lagi dari approver pertama.
+ *   Pemegang SubmitSkLetters bisa membatalkan selama belum sah.
+ *   Approver yang mendapat giliran dikirimi email (company_email) lewat queue, tanpa nominal gaji.
  *
- * Setelah final, perubahan per karyawan diterapkan sesuai flag jenis SK:
+ * Setelah sah, perubahan per karyawan diterapkan sesuai flag jenis SK:
  * - affects_salary   : baris Employee Salary baru berlaku mulai tanggal efektif SK
- *                      (tunjangan lain & BPJS disalin dari gaji terakhir).
+ *                      (tunjangan lain & BPJS disalin dari gaji yang berlaku sebelum tanggal itu;
+ *                      DW hanya daily rate, selain DW gaji pokok + tunjangan jabatan, seperti Employee Salary).
  * - affects_position : jabatan, departemen, lokasi, grading, group baru (pivot utama + kolom karyawan).
  * - affects_status   : jenis karyawan baru; SK kategori Termination menjadikan karyawan Resign.
  * Penempatan & status diterapkan pada tanggal efektif: langsung kalau sudah tiba, selain itu oleh
@@ -46,22 +52,31 @@ class SkLetterService
         'new_store_id'      => [EmployeeStore::class, 'store_id', 'store_id'],
     ];
 
+    private ?string $mailNotice = null;
+
+    /** Keterangan email dari aksi terakhir (diantrekan ke siapa, atau kenapa tidak terkirim). */
+    public function lastMailNotice(): ?string { return $this->mailNotice; }
+
+    private function header(array $data): array
+    {
+        return [
+            'title'           => $data['title'] ?? null,
+            'approver_ids'    => array_values(array_unique($data['approvers'] ?? [])),
+            'effective_date'  => $data['effective_date'],
+            'inactive_date'   => $data['inactive_date'] ?? null,
+            'location'        => $data['location'] ?? '',
+            'menetapkan_text' => $data['menetapkan_text'] ?? null,
+            'notes'           => $data['notes'] ?? null,
+        ];
+    }
+
     public function store(array $data): SkLetter
     {
         return DB::transaction(function () use ($data) {
-            $sk = SkLetter::create([
-                'sk_type_id'      => $data['sk_type_id'],
-                'title'           => $data['title'] ?? null,
-                'company_id'      => $data['company_id'],
-                'approver_1'      => auth()->user()?->employee_id,
-                'approver_2'      => $data['approver_2'] ?? null,
-                'approver_3'      => $data['approver_3'] ?? null,
-                'effective_date'  => $data['effective_date'],
-                'inactive_date'   => $data['inactive_date'] ?? null,
-                'location'        => $data['location'] ?? '',
-                'menetapkan_text' => $data['menetapkan_text'] ?? null,
-                'notes'           => $data['notes'] ?? null,
-                'status'          => 'Draft',
+            $sk = SkLetter::create($this->header($data) + [
+                'sk_type_id' => $data['sk_type_id'],
+                'company_id' => $data['company_id'],
+                'status'     => 'Draft',
             ]);
 
             $this->syncEmployees($sk, $data['employees']);
@@ -71,27 +86,27 @@ class SkLetterService
         });
     }
 
-    /** Ubah SK Draft. Nomor SK & approver_1 tetap. */
+    /**
+     * Ubah SK Draft / dikembalikan. Draft: jenis & perusahaan boleh diganti (nomor dibuat ulang karena memuat
+     * singkatan jenis dan perusahaan). Dikembalikan: jenis, perusahaan, dan nomor tetap.
+     */
     public function update(SkLetter $skLetter, array $data): SkLetter
     {
         DB::transaction(function () use ($skLetter, $data) {
             $sk = SkLetter::whereKey($skLetter->id)->lockForUpdate()->firstOrFail();
-            if ($sk->status !== 'Draft') {
-                throw ValidationException::withMessages(['status' => 'SK yang sudah diajukan tidak dapat diedit.']);
+            if (!$sk->isEditable()) {
+                throw ValidationException::withMessages(['status' => 'SK yang sedang diajukan atau sudah sah tidak dapat diubah.']);
             }
 
-            $sk->update([
-                'sk_type_id'      => $data['sk_type_id'],
-                'title'           => $data['title'] ?? $sk->title,
-                'company_id'      => $data['company_id'],
-                'approver_2'      => $data['approver_2'] ?? null,
-                'approver_3'      => $data['approver_3'] ?? null,
-                'effective_date'  => $data['effective_date'],
-                'inactive_date'   => $data['inactive_date'] ?? null,
-                'location'        => $data['location'] ?? '',
-                'menetapkan_text' => $data['menetapkan_text'] ?? null,
-                'notes'           => $data['notes'] ?? null,
-            ]);
+            $values = $this->header($data);
+            if ($sk->status === 'Draft') {
+                $renumber = $data['sk_type_id'] !== $sk->sk_type_id || $data['company_id'] !== $sk->company_id;
+                $values += ['sk_type_id' => $data['sk_type_id'], 'company_id' => $data['company_id']];
+                if ($renumber) {
+                    $values['sk_number'] = SkLetter::nextNumber($data['company_id'], $data['sk_type_id'], $sk->id);
+                }
+            }
+            $sk->update($values);
 
             $this->syncEmployees($sk, $data['employees']);
             $this->syncClauses($sk, $data);
@@ -112,6 +127,16 @@ class SkLetterService
                       'basic_salary', 'positional_allowance', 'daily_rate', 'notes'] as $field) {
                 $v = $emp[$field] ?? null;
                 $values[$field] = $v === '' ? null : $v;
+            }
+
+            // Gaji mengikuti aturan Employee Salary: DW hanya daily rate, selain DW gaji pokok + tunjangan jabatan
+            // (jenis karyawan baru dari SK ini, kalau diisi, menentukan)
+            $status = strtoupper((string) ($values['new_status_employee'] ?: Employee::whereKey($emp['employee_id'])->value('status_employee')));
+            if ($status === 'DW') {
+                $values['basic_salary'] = null;
+                $values['positional_allowance'] = null;
+            } else {
+                $values['daily_rate'] = null;
             }
 
             $row = SkLetterEmployee::where('sk_letter_id', $sk->id)->where('employee_id', $emp['employee_id'])->first();
@@ -154,117 +179,203 @@ class SkLetterService
     }
 
     // ─────────────────────────────────────────
-    // Approval
+    // Persetujuan berurutan
     // ─────────────────────────────────────────
 
-    /** Draft diajukan: pengaju tercatat sebagai approver 1, lalu menunggu approver 2. */
+    /** Ajukan (pertama kali atau ulang setelah dikembalikan): putaran baru, approver pertama mendapat giliran. */
     public function submit(SkLetter $skLetter, Employee $hr): SkLetter
     {
-        DB::transaction(function () use ($skLetter, $hr) {
+        $sk = activity()->withoutLogs(fn() => DB::transaction(function () use ($skLetter, $hr) {
             $sk = SkLetter::whereKey($skLetter->id)->lockForUpdate()->firstOrFail();
-            if ($sk->status !== 'Draft') {
+            if (!$sk->isEditable()) {
                 throw ValidationException::withMessages(['status' => 'SK ini sudah diajukan.']);
             }
-            if (!$sk->approver_2) {
-                throw ValidationException::withMessages(['approver_2' => 'Pilih approver 2 dulu lewat Edit SK.']);
+            $chain = array_values(array_unique($sk->approver_ids ?? []));
+            if (!$chain) {
+                throw ValidationException::withMessages(['approvers' => 'Pilih minimal satu approver lewat Ubah dulu.']);
+            }
+            if (in_array($hr->id, $chain, true)) {
+                throw ValidationException::withMessages(['approvers' => 'Anda yang mengajukan tidak boleh menjadi approver. Ubah daftar approver dulu.']);
+            }
+            $inactive = Employee::whereIn('id', $chain)->where(fn($q) => $q->where('status', '!=', 'Active')->orWhereNotNull('deleted_at'))->pluck('employee_name');
+            if ($inactive->isNotEmpty()) {
+                throw ValidationException::withMessages(['approvers' => 'Approver sudah tidak aktif: ' . $inactive->implode(', ') . '. Ubah daftar approver dulu.']);
             }
             if (!SkLetterEmployee::where('sk_letter_id', $sk->id)->exists()) {
                 throw ValidationException::withMessages(['employees' => 'SK belum berisi karyawan.']);
             }
-            if (in_array($hr->id, array_filter([$sk->approver_2, $sk->approver_3]), true)) {
-                throw ValidationException::withMessages(['approver_2' => 'Pengaju tidak boleh menjadi approver 2 atau 3.']);
-            }
 
+            $round = $sk->round + 1;
+            // Sisa langkah putaran lama (kalau ada) tidak berlaku lagi
+            SkLetterApproval::where('sk_letter_id', $sk->id)->whereIn('status', ['waiting', 'pending'])->update(['status' => 'voided', 'updated_at' => now()]);
+            foreach ($chain as $i => $employeeId) {
+                SkLetterApproval::create([
+                    'sk_letter_id' => $sk->id, 'employee_id' => $employeeId,
+                    'sequence' => $i + 1, 'round' => $round, 'status' => $i === 0 ? 'pending' : 'waiting',
+                ]);
+            }
             $sk->update([
-                'status'               => 'Approved HR',
+                'status'               => 'Pending',
+                'round'                => $round,
                 'approver_1'           => $hr->id,
                 'approver_1_at'        => now(),
-                'approver_1_signature' => $this->snapshotSignature($sk, $hr, 1),
-                'approver_2_at'        => null,
-                'approver_3_at'        => null,
+                'approver_1_signature' => $this->snapshotSignature($sk, $hr, "pengaju-putaran-{$round}"),
                 'returned_note'        => null,
                 'returned_by'          => null,
                 'returned_at'          => null,
+                'completed_at'         => null,
             ]);
-        });
 
-        return $skLetter->fresh();
+            return $sk;
+        }));
+
+        $sk = $sk->fresh();
+        $this->record($sk, 'submitted', $hr, ($sk->round > 1 ? "diajukan ulang (pengajuan ke-{$sk->round})" : 'diajukan')
+            . " oleh {$hr->employee_name}, persetujuan berurutan: " . $this->chainText($sk->approver_ids));
+        $this->notifyCurrentApprover($sk);
+
+        return $sk;
     }
 
-    /** Approver yang sedang mendapat giliran menyetujui. */
-    public function approve(SkLetter $skLetter, Employee $approver): SkLetter
+    /** Approver yang sedang mendapat giliran menyetujui; approver terakhir membuat SK sah. */
+    public function approve(SkLetter $skLetter, Employee $approver, ?string $note = null): SkLetter
     {
-        $final = DB::transaction(function () use ($skLetter, $approver) {
+        [$sk, $step, $next, $total] = activity()->withoutLogs(fn() => DB::transaction(function () use ($skLetter, $approver, $note) {
             $sk = SkLetter::whereKey($skLetter->id)->lockForUpdate()->firstOrFail();
             $step = $sk->currentStep();
-            if (!$step || $sk->{$step[0]} !== $approver->id) {
+            if (!$step || $step->employee_id !== $approver->id) {
                 throw ValidationException::withMessages(['status' => 'SK ini tidak sedang menunggu persetujuan Anda.']);
             }
-
-            $n = $step[0] === 'approver_2' ? 2 : 3;
-            $final = $n === 3 || !$sk->approver_3;
-            $sk->update([
-                $step[1]                  => now(),
-                "approver_{$n}_signature" => $this->snapshotSignature($sk, $approver, $n),
-                'status'                  => $final ? SkLetter::FINAL_STATUS : 'Approved Director',
-                'completed_at'            => $final ? now() : null,
+            $step->update([
+                'status' => 'approved', 'note' => $note ?: null, 'acted_at' => now(),
+                'signature_path' => $this->snapshotSignature($sk, $approver, "approver-putaran-{$step->round}-ke-{$step->sequence}"),
             ]);
+            $next = SkLetterApproval::where('sk_letter_id', $sk->id)->where('round', $step->round)
+                ->where('status', 'waiting')->orderBy('sequence')->first();
+            $total = SkLetterApproval::where('sk_letter_id', $sk->id)->where('round', $step->round)->count();
 
-            return $final;
-        });
+            if ($next) {
+                $next->update(['status' => 'pending']);
+            } else {
+                $sk->update(['status' => SkLetter::FINAL_STATUS, 'completed_at' => now()]);
+            }
 
-        $skLetter->refresh();
-        if ($final) {
-            $this->applyApproved($skLetter);
+            return [$sk, $step, $next, $total];
+        }));
+
+        $sk = $sk->fresh();
+        $this->record($sk, 'step_approved', $approver, "disetujui oleh {$approver->employee_name} sebagai approver ke-{$step->sequence} dari {$total}"
+            . ($next ? ', diteruskan ke ' . ($next->employee?->employee_name ?? 'approver berikutnya') : '')
+            . ($note ? ". Catatan: {$note}" : ''));
+
+        if ($next) {
+            $this->notifyCurrentApprover($sk);
+        } else {
+            $this->record($sk, 'approved', $approver, "sah setelah disetujui semua approver ({$total} orang)");
+            try {
+                $this->applyApproved($sk);
+            } catch (\Throwable $e) {
+                // SK tetap sah; penerapan dicoba lagi oleh sk:apply-effective (penempatan) atau diperiksa manual (gaji)
+                report($e);
+                $this->record($sk, 'apply_failed', $approver, 'gagal diterapkan ke data karyawan: ' . $e->getMessage());
+            }
         }
 
-        return $skLetter;
+        return $sk;
     }
 
-    /** Dikembalikan ke Draft untuk diperbaiki; persetujuan dimulai lagi dari awal. */
+    /** Dikembalikan untuk diperbaiki; setelah diajukan ulang persetujuan dimulai lagi dari approver pertama. */
     public function returnToDraft(SkLetter $skLetter, Employee $approver, string $note): SkLetter
     {
-        DB::transaction(function () use ($skLetter, $approver, $note) {
+        [$sk, $step, $total] = activity()->withoutLogs(fn() => DB::transaction(function () use ($skLetter, $approver, $note) {
             $sk = SkLetter::whereKey($skLetter->id)->lockForUpdate()->firstOrFail();
-            if (!$sk->currentStep() || $sk->currentApproverId() !== $approver->id) {
+            $step = $sk->currentStep();
+            if (!$step || $step->employee_id !== $approver->id) {
                 throw ValidationException::withMessages(['status' => 'SK ini tidak sedang menunggu persetujuan Anda.']);
             }
-            $sk->update([
-                'status'        => 'Draft',
-                'approver_1_at' => null,
-                'approver_2_at' => null,
-                'approver_3_at' => null,
-                'returned_note' => $note,
-                'returned_by'   => $approver->id,
-                'returned_at'   => now(),
-            ]);
-        });
+            $total = SkLetterApproval::where('sk_letter_id', $sk->id)->where('round', $step->round)->count();
+            $step->update(['status' => 'returned', 'note' => $note, 'acted_at' => now()]);
+            SkLetterApproval::where('sk_letter_id', $sk->id)->where('round', $step->round)->where('status', 'waiting')
+                ->update(['status' => 'voided', 'updated_at' => now()]);
+            $sk->update(['status' => 'Revision', 'returned_note' => $note, 'returned_by' => $approver->id, 'returned_at' => now()]);
 
-        return $skLetter->fresh();
+            return [$sk, $step, $total];
+        }));
+
+        $sk = $sk->fresh();
+        $this->record($sk, 'returned', $approver, "dikembalikan oleh {$approver->employee_name} untuk diperbaiki di langkah ke-{$step->sequence} dari {$total}. Alasan: {$note}");
+
+        return $sk;
     }
 
-    public function cancel(SkLetter $skLetter): SkLetter
+    public function cancel(SkLetter $skLetter, ?Employee $by = null): SkLetter
     {
-        DB::transaction(function () use ($skLetter) {
+        $from = activity()->withoutLogs(fn() => DB::transaction(function () use ($skLetter) {
             $sk = SkLetter::whereKey($skLetter->id)->lockForUpdate()->firstOrFail();
             if (in_array($sk->status, [SkLetter::FINAL_STATUS, 'Cancelled'], true)) {
-                throw ValidationException::withMessages(['status' => 'SK yang sudah disetujui penuh atau dibatalkan tidak bisa dibatalkan.']);
+                throw ValidationException::withMessages(['status' => 'SK yang sudah sah atau dibatalkan tidak bisa dibatalkan.']);
             }
+            $from = SkLetter::STATUS_LABELS[$sk->status] ?? $sk->status;
+            SkLetterApproval::where('sk_letter_id', $sk->id)->whereIn('status', ['waiting', 'pending'])->update(['status' => 'voided', 'updated_at' => now()]);
             $sk->update(['status' => 'Cancelled']);
-        });
+            return $from;
+        }));
 
-        return $skLetter->fresh();
+        $sk = $skLetter->fresh();
+        $this->record($sk, 'cancelled', $by, 'dibatalkan' . ($by ? " oleh {$by->employee_name}" : '') . " (sebelumnya: {$from})");
+
+        return $sk;
     }
 
-    /** Salinan tanda tangan profil saat menyetujui, supaya PDF tidak berubah kalau tanda tangan diganti. */
-    private function snapshotSignature(SkLetter $sk, Employee $employee, int $n): ?string
+    /**
+     * Email ke approver yang sedang mendapat giliran, lewat queue (dipanggil setelah transaksi selesai).
+     * Tanpa company_email yang valid: dilewati dan dicatat; gagal antre tidak menggagalkan alur persetujuan.
+     */
+    private function notifyCurrentApprover(SkLetter $sk): void
+    {
+        $this->mailNotice = null;
+        $step = $sk->currentStep();
+        if (!$step) return;
+        $to = $step->employee;
+        $email = trim((string) $to?->company_email);
+        if (!$to || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            Log::info('SK: email approver dilewati, company_email kosong / tidak valid', ['sk_letter_id' => $sk->id, 'employee_id' => $step->employee_id]);
+            $this->mailNotice = ($to?->employee_name ?? 'Approver berikutnya') . ' tidak punya email kantor yang valid, jadi tidak dikirimi email. Beri tahu secara langsung.';
+            return;
+        }
+        try {
+            $total = SkLetterApproval::where('sk_letter_id', $sk->id)->where('round', $step->round)->count();
+            Mail::to($email)->queue(new SkLetterApprovalMail($sk->id, $to->employee_name, $step->sequence, $total));
+            $this->mailNotice = "Email permintaan persetujuan dikirim ke {$to->employee_name} ({$email}).";
+        } catch (\Throwable $e) {
+            report($e);
+            $this->mailNotice = "Email ke {$to->employee_name} gagal diantrekan. Beri tahu secara langsung.";
+        }
+    }
+
+    private function record(SkLetter $sk, string $event, ?Employee $actor, string $what): void
+    {
+        activity('SkLetter')->performedOn($sk)->causedBy(auth()->user())->event($event)
+            ->withProperties(['round' => $sk->round, 'status' => $sk->status, 'actor' => $actor?->employee_name])
+            ->log("SK {$sk->sk_number} {$what}");
+    }
+
+    private function chainText(?array $ids): string
+    {
+        $ids = array_values($ids ?? []);
+        $names = Employee::whereIn('id', $ids)->pluck('employee_name', 'id');
+        return collect($ids)->map(fn($id, $i) => ($i + 1) . '. ' . ($names[$id] ?? '-'))->implode(', ');
+    }
+
+    /** Salinan tanda tangan profil saat mengajukan / menyetujui, supaya PDF tidak berubah kalau tanda tangan diganti. */
+    private function snapshotSignature(SkLetter $sk, Employee $employee, string $name): ?string
     {
         $source = $employee->signature;
         if (!$source) return null;
         $disk = Storage::disk('s3');
         try {
             if ($disk->exists($source)) {
-                $target = "sk-letters/signatures/{$sk->id}/approver-{$n}.png";
+                $target = "sk-letters/signatures/{$sk->id}/{$name}.png";
                 $disk->copy($source, $target);
                 return $target;
             }
@@ -344,31 +455,40 @@ class SkLetterService
         return $done;
     }
 
-    /** Gaji baru berlaku mulai tanggal efektif SK; komponen lain disalin dari gaji terakhir. */
+    /**
+     * Gaji baru berlaku mulai tanggal efektif SK. Komponen lain (tunjangan makan/transport/rumah, BPJS) disalin dari
+     * gaji yang berlaku sebelum tanggal itu. Mengikuti aturan Employee Salary: DW hanya daily rate,
+     * selain DW gaji pokok + tunjangan jabatan (jenis karyawan baru dari SK ini ikut diperhitungkan).
+     */
     private function applySalary(SkLetter $sk, SkLetterEmployee $row): void
     {
         if ($row->basic_salary === null && $row->positional_allowance === null && $row->daily_rate === null) {
             return;
         }
 
-        $latest = EmployeeSalary::where('employee_id', $row->employee_id)->latest('effective_date')->first();
+        $date = $sk->effective_date->toDateString();
+        $previous = EmployeeSalary::where('employee_id', $row->employee_id)->whereDate('effective_date', '<', $date)
+            ->orderByDesc('effective_date')->first();
+        $status = strtoupper((string) ($row->new_status_employee ?: Employee::whereKey($row->employee_id)->value('status_employee')));
+        $isDW = $status === 'DW';
+
         $salary = EmployeeSalary::updateOrCreate(
-            ['employee_id' => $row->employee_id, 'effective_date' => $sk->effective_date->toDateString()],
+            ['employee_id' => $row->employee_id, 'effective_date' => $date],
             [
-                'basic_salary'         => $row->basic_salary ?? $latest?->basic_salary ?? 0,
-                'position_allowance'   => $row->positional_allowance ?? $latest?->position_allowance ?? 0,
-                'daily_rate'           => $row->daily_rate ?? $latest?->daily_rate ?? 0,
-                'meal_allowance'       => $latest?->meal_allowance ?? 0,
-                'transport_allowance'  => $latest?->transport_allowance ?? 0,
-                'house_allowance'      => $latest?->house_allowance ?? 0,
-                'bpjs_ketenagakerjaan' => $latest?->bpjs_ketenagakerjaan ?? 0,
-                'bpjs_kesehatan'       => $latest?->bpjs_kesehatan ?? 0,
+                'basic_salary'         => $isDW ? 0 : ($row->basic_salary ?? $previous?->basic_salary ?? 0),
+                'position_allowance'   => $isDW ? 0 : ($row->positional_allowance ?? $previous?->position_allowance ?? 0),
+                'daily_rate'           => $isDW ? ($row->daily_rate ?? $previous?->daily_rate ?? 0) : 0,
+                'meal_allowance'       => $previous?->meal_allowance ?? 0,
+                'transport_allowance'  => $previous?->transport_allowance ?? 0,
+                'house_allowance'      => $previous?->house_allowance ?? 0,
+                'bpjs_ketenagakerjaan' => $previous?->bpjs_ketenagakerjaan ?? 0,
+                'bpjs_kesehatan'       => $previous?->bpjs_kesehatan ?? 0,
                 'created_by'           => auth()->user()?->employee_id,
             ]
         );
         $row->update(['salary_id' => $salary->id]);
         // Nominal tidak ditulis ke log (sensitif)
-        Log::info('SK: gaji baru dicatat', ['sk_letter_id' => $sk->id, 'employee_id' => $row->employee_id, 'effective_date' => $sk->effective_date->toDateString()]);
+        Log::info('SK: gaji baru dicatat', ['sk_letter_id' => $sk->id, 'employee_id' => $row->employee_id, 'effective_date' => $date]);
     }
 
     // ─────────────────────────────────────────

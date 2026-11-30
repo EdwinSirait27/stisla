@@ -35,7 +35,7 @@ class SKController extends Controller
     {
         return SkLetter::select('sk_type_id')
             ->selectRaw('COUNT(*) AS total')
-            ->selectRaw("SUM(status IN ('Draft','Approved HR','Approved Director')) AS open_count")
+            ->selectRaw("SUM(status IN ('Draft','Revision','Pending')) AS open_count")
             ->selectRaw("SUM(status = ?) AS approved_count", [SkLetter::FINAL_STATUS])
             ->groupBy('sk_type_id')->get()->keyBy('sk_type_id');
     }

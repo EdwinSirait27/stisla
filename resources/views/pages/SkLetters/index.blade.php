@@ -3,6 +3,7 @@
 @push('styles')
     <link rel="stylesheet" href="https://cdn.datatables.net/1.13.6/css/jquery.dataTables.min.css">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
     @include('pages.SkLetters._styles')
 @endpush
 
@@ -35,8 +36,8 @@
             <section class="pr-panel" aria-label="Ringkasan SK">
                 <dl class="tl-stats">
                     <div><dt>Perlu persetujuan saya</dt><dd>{{ number_format($stats['my_turn'], 0, ',', '.') }}</dd><span>giliran Anda menyetujui</span></div>
-                    <div><dt>Menunggu persetujuan</dt><dd>{{ number_format($stats['waiting'], 0, ',', '.') }}</dd><span>sudah diajukan HR, belum disetujui penuh</span></div>
-                    <div><dt>Draft</dt><dd>{{ number_format($stats['draft'], 0, ',', '.') }}</dd><span>belum diajukan, atau dikembalikan</span></div>
+                    <div><dt>Menunggu persetujuan</dt><dd>{{ number_format($stats['waiting'], 0, ',', '.') }}</dd><span>sudah diajukan, belum disetujui semua approver</span></div>
+                    <div><dt>Draft dan dikembalikan</dt><dd>{{ number_format($stats['draft'], 0, ',', '.') }}</dd><span>belum diajukan, atau perlu diperbaiki</span></div>
                     <div><dt>Disetujui</dt><dd>{{ number_format($stats['approved'], 0, ',', '.') }}</dd><span>sah dan diterapkan ke data karyawan</span></div>
                 </dl>
             </section>
@@ -58,23 +59,23 @@
                     <button type="button" data-status="" aria-pressed="true">Semua</button>
                     <button type="button" data-status="my_turn" aria-pressed="false">Perlu persetujuan saya<b>{{ $stats['my_turn'] ?: '' }}</b></button>
                     <button type="button" data-status="waiting" aria-pressed="false">Menunggu persetujuan</button>
-                    <button type="button" data-status="Draft" aria-pressed="false">Draft</button>
-                    <button type="button" data-status="Approved Managing Director" aria-pressed="false">Disetujui</button>
+                    <button type="button" data-status="draft" aria-pressed="false">Draft dan dikembalikan</button>
+                    <button type="button" data-status="Approved" aria-pressed="false">Disetujui</button>
                     <button type="button" data-status="Cancelled" aria-pressed="false">Dibatalkan</button>
                 </div>
 
                 <div class="sk-filters">
                     <div>
                         <label for="filter-sk-type">Jenis SK</label>
-                        <select id="filter-sk-type">
-                            <option value="">Semua jenis</option>
+                        <select id="filter-sk-type" data-placeholder="Semua jenis">
+                            <option value=""></option>
                             @foreach ($sktypes as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                         </select>
                     </div>
                     <div>
                         <label for="filter-company">Perusahaan</label>
-                        <select id="filter-company">
-                            <option value="">Semua perusahaan</option>
+                        <select id="filter-company" data-placeholder="Semua perusahaan">
+                            <option value=""></option>
                             @foreach ($companies as $id => $name)<option value="{{ $id }}">{{ $name }}</option>@endforeach
                         </select>
                     </div>
@@ -109,19 +110,24 @@
 
 @push('scripts')
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     @include('partials.datatables-error', ['permission' => 'ManageSkLetters'])
     <script>
         $(function() {
             const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             const n = v => Number(v || 0).toLocaleString('id-ID');
-            const BADGE = { 'Draft': 'is-draft', 'Approved HR': 'is-waiting', 'Approved Director': 'is-waiting', 'Approved Managing Director': 'is-approved', 'Cancelled': 'is-cancelled' };
+            const BADGE = { 'Draft': 'is-draft', 'Revision': 'is-returned', 'Pending': 'is-waiting', 'Approved': 'is-approved', 'Cancelled': 'is-cancelled' };
 
             // Filter di URL supaya tetap saat dimuat ulang
             const url = new URL(location.href);
             let status = url.searchParams.get('status') || '';
             const FIELDS = { type: '#filter-sk-type', company: '#filter-company', from: '#filter-start', to: '#filter-end' };
             Object.entries(FIELDS).forEach(([k, sel]) => { const v = url.searchParams.get(k); if (v) $(sel).val(v); });
+            // Pilihan filter memakai select2 (bisa dicari, ada tombol hapus)
+            $('#filter-sk-type, #filter-company').each(function() {
+                $(this).select2({ width: '100%', placeholder: this.dataset.placeholder, allowClear: true });
+            });
             $('#sk-search').val(url.searchParams.get('q') || '');
             const pressFlag = () => $('.sk-flags button').each(function() { this.setAttribute('aria-pressed', String(this.dataset.status === status)); });
             pressFlag();
@@ -158,10 +164,9 @@
                         ? `<span class="pr-cell-name">${n(r.employee_count)} karyawan</span><span class="sk-names">${esc(d)}</span>`
                         : '<span class="pr-cell-sub">Belum ada karyawan</span>' },
                     { data: 'effective_date', className: 'sk-col-opt', searchable: false, render: (d, t, r) => `<span class="pr-cell-name">${esc(r.effective_label || '-')}</span><span class="pr-cell-sub">${r.inactive_label ? 'sampai ' + esc(r.inactive_label) : 'tanpa batas waktu'}</span>` },
-                    { data: 'status', searchable: false, render: (d, t, r) => {
-                        const cls = d === 'Draft' && r.returned_at ? 'is-returned' : (BADGE[d] || '');
-                        return `<span class="sk-badge ${cls}">${esc(r.status_label)}</span>${r.my_turn ? '<span class="sk-turn">Giliran Anda</span>' : ''}`;
-                    } },
+                    { data: 'status', searchable: false, render: (d, t, r) => `<span class="sk-badge ${BADGE[d] || ''}">${esc(r.status_label)}</span>`
+                        + (r.progress ? `<span class="pr-cell-sub">${esc(r.progress)}</span>` : '')
+                        + (r.my_turn ? '<span class="sk-turn">Giliran Anda</span>' : '') },
                     { data: 'show_url', orderable: false, searchable: false, render: (d, t, r) => `<div class="sk-row-actions">
                         <a href="${esc(d)}" class="pr-btn pr-btn-sm ${r.my_turn ? 'pr-btn-primary' : ''}">${r.my_turn ? 'Periksa' : 'Buka'}</a>
                         <a href="${esc(r.pdf_url)}" class="pr-btn pr-btn-sm" target="_blank" rel="noopener" aria-label="PDF ${esc(r.sk_number)}">PDF</a></div>` },
@@ -177,7 +182,7 @@
             $('.sk-flags button').on('click', function() { status = this.dataset.status; pressFlag(); reload(); });
             let ts; $('#sk-search').on('input', function() { clearTimeout(ts); const v = this.value; ts = setTimeout(() => { table.search(v).draw(); syncUrl(); }, 300); });
             $('#btn-reset').on('click', function() {
-                Object.values(FIELDS).forEach(sel => $(sel).val('')); status = ''; pressFlag(); $('#sk-search').val(''); table.search(''); reload();
+                Object.values(FIELDS).forEach(sel => $(sel).val('').trigger('change.select2')); status = ''; pressFlag(); $('#sk-search').val(''); table.search(''); reload();
             });
             syncUrl();
         });

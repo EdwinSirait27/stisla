@@ -1782,8 +1782,10 @@
         $typeLabel = ($isIn ? 'Check-in' : 'Check-out') . ((int) ($log->session ?? 1) > 1 ? ' blok ' . $log->session : '');
         $workDate = $log->work_date ? \Carbon\Carbon::parse($log->work_date)->locale('id')->translatedFormat('l, d F Y') : '-';
         $loggedAt = $log->logged_at?->timezone($tz);
-        $radius = $log->store?->geofence_radius;
-        $wfa = !$log->store_id;
+        // Lokasi absen: store, atau titik absen (Attendance Mobile Setting) untuk karyawan location_flexible
+        $radius = $log->store?->geofence_radius ?? $log->attendancePoint?->radius;
+        $placeName = $log->store?->name ?? ($log->attendancePoint ? 'titik absen ' . $log->attendancePoint->name : null);
+        $wfa = !$log->store_id && !$log->attendance_point_id;
         $shift = $roster?->shift;
         $schedule = $roster
             ? ($roster->day_type === 'Work' ? trim(($shift?->shift_name ?? 'Kerja') . ($shift ? ', ' . $shift->time_label : '')) : $roster->day_type)
@@ -1852,7 +1854,7 @@
                         <div class="pr-panel-head"><div><h2 class="pr-panel-title" id="d-title">Data absensi</h2></div></div>
                         <dl class="fp-meta">
                             <div><dt>Karyawan</dt><dd>{{ $log->employee?->employee_name ?? '-' }}<small>{{ $log->employee?->employee_pengenal ? 'NIP ' . $log->employee->employee_pengenal : '' }}</small></dd></div>
-                            <div><dt>Lokasi</dt><dd>{{ $log->store?->name ?? 'Work From Anywhere' }}</dd></div>
+                            <div><dt>Lokasi</dt><dd>{{ $placeName ? ucfirst($placeName) : 'Work From Anywhere' }}</dd></div>
                             <div><dt>Jadwal hari itu</dt><dd>{{ $schedule }}</dd></div>
                             <div><dt>Jam tercatat</dt><dd>{{ $loggedAt?->format('H:i') ?? '-' }}<small>{{ $loggedAt?->locale('id')->translatedFormat('d M Y') }}</small></dd></div>
                         </dl>
@@ -1992,7 +1994,7 @@
                                 @elseif ($wfa)
                                     <li class="is-muted"><i class="fas fa-location-dot" aria-hidden="true"></i><span>Bebas lokasi<small>Karyawan ini boleh absen dari mana saja.</small></span></li>
                                 @else
-                                    <li class="{{ $log->is_within_geofence ? '' : 'is-bad' }}"><i class="fas {{ $log->is_within_geofence ? 'fa-circle-check' : 'fa-circle-xmark' }}" aria-hidden="true"></i><span>{{ $log->is_within_geofence ? 'Di dalam radius lokasi' : 'Di luar radius lokasi' }}@if ($log->distance_from_store !== null)<small>{{ number_format($log->distance_from_store, 0, ',', '.') }} m dari {{ $log->store?->name }}{{ $radius ? ', batas ' . $radius . ' m' : '' }}</small>@endif</span></li>
+                                    <li class="{{ $log->is_within_geofence ? '' : 'is-bad' }}"><i class="fas {{ $log->is_within_geofence ? 'fa-circle-check' : 'fa-circle-xmark' }}" aria-hidden="true"></i><span>{{ $log->is_within_geofence ? 'Di dalam radius lokasi' : 'Di luar radius lokasi' }}@if ($log->distance_from_store !== null)<small>{{ number_format($log->distance_from_store, 0, ',', '.') }} m dari {{ $placeName }}{{ $radius ? ', batas ' . $radius . ' m' : '' }}</small>@endif</span></li>
                                 @endif
                             @endif
                         </ul>

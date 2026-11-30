@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Company;
 use App\Models\Departments;
 use App\Models\Employee;
+use App\Models\EmployeeSalary;
 use App\Models\Grading;
 use App\Models\Groups;
 use App\Models\Position;
 use App\Models\SkLetter;
+use App\Models\SkLetterApproval;
 use App\Models\Sktype;
 use App\Models\Stores;
 use App\Services\SkLetterService;
@@ -19,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\DataTables;
 
@@ -27,9 +30,9 @@ use Yajra\DataTables\DataTables;
  *
  * Akses:
  * - ManageSkLetters : daftar semua SK, buat Draft.
- * - ManageSkLetters + SubmitSkLetters : ubah Draft, ajukan untuk persetujuan, batalkan.
- * - Approver 2 / 3 yang dipilih di SK : membuka SK itu, menyetujui atau mengembalikan saat gilirannya,
- *   walau tanpa ManageSkLetters (SK memuat gaji, jadi selain itu tertutup).
+ * - ManageSkLetters + SubmitSkLetters : ubah Draft / yang dikembalikan, ajukan untuk persetujuan, batalkan.
+ * - Approver yang tercantum di SK (setelah diajukan) : membuka SK itu, menyetujui atau mengembalikan saat
+ *   gilirannya, walau tanpa ManageSkLetters (SK memuat gaji, jadi selain itu tertutup).
  */
 class SkLetterController extends Controller
 {
@@ -54,11 +57,11 @@ class SkLetterController extends Controller
         return (bool) auth()->user()?->can('SubmitSkLetters');
     }
 
-    /** Approver 2 / 3 dari SK ini (bukan HR pengaju). */
+    /** Approver yang tercantum di salah satu putaran SK ini (bukan HR pengaju). */
     private function isApproverOf(SkLetter $sk): bool
     {
         $me = $this->me();
-        return $me && in_array($me->id, array_filter([$sk->approver_2, $sk->approver_3]), true);
+        return $me && $sk->approvals()->where('employee_id', $me->id)->exists();
     }
 
     private function authorizeView(SkLetter $sk): void
@@ -71,11 +74,11 @@ class SkLetterController extends Controller
         $canManage = $this->canManage();
         $me = $this->me();
         // Tanpa ManageSkLetters hanya approver yang bisa membuka daftar (SK yang menyangkut dirinya)
-        abort_unless($canManage || ($me && SkLetter::where('approver_2', $me->id)->orWhere('approver_3', $me->id)->exists()), 403);
+        abort_unless($canManage || ($me && SkLetterApproval::where('employee_id', $me->id)->exists()), 403);
 
-        $counts = SkLetter::select('status', DB::raw('COUNT(*) AS c'))->groupBy('status')->pluck('c', 'status');
-        $myTurn = $me ? SkLetter::where(fn($q) => $q->where('status', 'Approved HR')->where('approver_2', $me->id))
-            ->orWhere(fn($q) => $q->where('status', 'Approved Director')->where('approver_3', $me->id))->count() : 0;
+        $counts = SkLetter::query()
+            ->when(!$canManage, fn($q) => $q->whereHas('approvals', fn($a) => $a->where('employee_id', $me->id)))
+            ->select('status', DB::raw('COUNT(*) AS c'))->groupBy('status')->pluck('c', 'status');
 
         return view('pages.SkLetters.index', [
             'canManage' => $canManage,
@@ -83,10 +86,10 @@ class SkLetterController extends Controller
             'sktypes'   => Sktype::orderBy('sk_name')->pluck('sk_name', 'id'),
             'companies' => Company::orderBy('name')->pluck('name', 'id'),
             'stats'     => [
-                'draft'    => (int) ($counts['Draft'] ?? 0),
-                'waiting'  => (int) (($counts['Approved HR'] ?? 0) + ($counts['Approved Director'] ?? 0)),
+                'draft'    => (int) (($counts['Draft'] ?? 0) + ($counts['Revision'] ?? 0)),
+                'waiting'  => (int) ($counts['Pending'] ?? 0),
                 'approved' => (int) ($counts[SkLetter::FINAL_STATUS] ?? 0),
-                'my_turn'  => $myTurn,
+                'my_turn'  => $me ? SkLetter::myTurnQuery($me)->count() : 0,
             ],
         ]);
     }
@@ -96,61 +99,64 @@ class SkLetterController extends Controller
         $canManage = $this->canManage();
         $me = $this->me();
 
+        // Approver yang sedang mendapat giliran (putaran sekarang)
+        $current = fn($col) => fn($q) => $q->from('sk_letter_approvals as ca')
+            ->when($col === 'name', fn($w) => $w->join('employees_tables as ce', 'ce.id', '=', 'ca.employee_id'))
+            ->whereColumn('ca.sk_letter_id', 'sk_letters.id')->whereColumn('ca.round', 'sk_letters.round')
+            ->where('ca.status', 'pending')->orderBy('ca.sequence')->limit(1)
+            ->select($col === 'name' ? 'ce.employee_name' : 'ca.employee_id');
+
         $query = SkLetter::query()
             ->leftJoin('sk_type as st', 'st.id', '=', 'sk_letters.sk_type_id')
             ->leftJoin('company_tables as c', 'c.id', '=', 'sk_letters.company_id')
-            ->leftJoin('employees_tables as a2', 'a2.id', '=', 'sk_letters.approver_2')
-            ->leftJoin('employees_tables as a3', 'a3.id', '=', 'sk_letters.approver_3')
             ->select([
                 'sk_letters.id', 'sk_letters.sk_number', 'sk_letters.title', 'sk_letters.status', 'sk_letters.effective_date',
-                'sk_letters.inactive_date', 'sk_letters.approver_2', 'sk_letters.approver_3', 'sk_letters.returned_at',
-                'sk_letters.created_at', 'st.sk_name', 'st.nickname as sk_nickname', 'c.name as company_name',
-                'a2.employee_name as approver_2_name', 'a3.employee_name as approver_3_name',
+                'sk_letters.inactive_date', 'sk_letters.round', 'sk_letters.returned_at', 'sk_letters.created_at',
+                'st.sk_name', 'st.nickname as sk_nickname', 'c.name as company_name',
             ])
+            ->selectSub($current('name'), 'current_approver_name')
+            ->selectSub($current('id'), 'current_approver_id')
+            ->selectSub(fn($q) => $q->from('sk_letter_approvals as aa')->whereColumn('aa.sk_letter_id', 'sk_letters.id')
+                ->whereColumn('aa.round', 'sk_letters.round')->where('aa.status', 'approved')->selectRaw('COUNT(*)'), 'approved_count')
+            ->selectSub(fn($q) => $q->from('sk_letter_approvals as ta')->whereColumn('ta.sk_letter_id', 'sk_letters.id')
+                ->whereColumn('ta.round', 'sk_letters.round')->selectRaw('COUNT(*)'), 'step_count')
             ->selectSub(fn($q) => $q->from('sk_letter_employees')->whereColumn('sk_letter_id', 'sk_letters.id')->selectRaw('COUNT(*)'), 'employee_count')
             ->selectSub(fn($q) => $q->from('sk_letter_employees as se')->join('employees_tables as e', 'e.id', '=', 'se.employee_id')
                 ->whereColumn('se.sk_letter_id', 'sk_letters.id')->selectRaw("GROUP_CONCAT(e.employee_name ORDER BY e.employee_name SEPARATOR ', ')"), 'employee_names');
 
         if (!$canManage) {
             abort_unless($me, 403);
-            $query->where(fn($q) => $q->where('sk_letters.approver_2', $me->id)->orWhere('sk_letters.approver_3', $me->id));
+            $query->whereExists(fn($q) => $q->from('sk_letter_approvals as ma')->whereColumn('ma.sk_letter_id', 'sk_letters.id')->where('ma.employee_id', $me->id));
         }
 
+        $like = fn($k) => '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $k) . '%';
         $query->when($request->filled('filter_company'), fn($q) => $q->where('sk_letters.company_id', $request->filter_company))
             ->when($request->filled('filter_sk_type'), fn($q) => $q->where('sk_letters.sk_type_id', $request->filter_sk_type))
             ->when($request->filled('filter_status'), function ($q) use ($request) {
-                $request->filter_status === 'waiting'
-                    ? $q->whereIn('sk_letters.status', ['Approved HR', 'Approved Director'])
-                    : $q->where('sk_letters.status', $request->filter_status);
+                match ($request->filter_status) {
+                    'waiting' => $q->where('sk_letters.status', 'Pending'),
+                    'draft'   => $q->whereIn('sk_letters.status', SkLetter::EDITABLE),
+                    default   => $q->where('sk_letters.status', $request->filter_status),
+                };
             })
-            ->when($request->filter_status !== 'Cancelled' && !$request->boolean('with_cancelled'), fn($q) => $q->where('sk_letters.status', '!=', 'Cancelled'))
+            ->when($request->filter_status !== 'Cancelled', fn($q) => $q->where('sk_letters.status', '!=', 'Cancelled'))
             ->when($request->filled('filter_effective_date_start'), fn($q) => $q->whereDate('sk_letters.effective_date', '>=', $request->filter_effective_date_start))
             ->when($request->filled('filter_effective_date_end'), fn($q) => $q->whereDate('sk_letters.effective_date', '<=', $request->filter_effective_date_end))
-            ->when($request->boolean('my_turn') && $me, fn($q) => $q->where(fn($w) => $w
-                ->where(fn($x) => $x->where('sk_letters.status', 'Approved HR')->where('sk_letters.approver_2', $me->id))
-                ->orWhere(fn($x) => $x->where('sk_letters.status', 'Approved Director')->where('sk_letters.approver_3', $me->id))));
+            ->when($request->boolean('my_turn') && $me, fn($q) => $q->whereIn('sk_letters.id', SkLetter::myTurnQuery($me)->select('id')));
 
         $fmt = fn($d) => $d ? Carbon::parse($d)->locale('id')->translatedFormat('d M Y') : null;
 
         return DataTables::of($query)
-            ->filterColumn('sk_number', fn($q, $k) => $q->where(fn($w) => $w->where('sk_letters.sk_number', 'like', "%$k%")
-                ->orWhere('sk_letters.title', 'like', "%$k%")
+            ->filterColumn('sk_number', fn($q, $k) => $q->where(fn($w) => $w->where('sk_letters.sk_number', 'like', $like($k))
+                ->orWhere('sk_letters.title', 'like', $like($k))
                 ->orWhereExists(fn($e) => $e->from('sk_letter_employees as se2')->join('employees_tables as e2', 'e2.id', '=', 'se2.employee_id')
-                    ->whereColumn('se2.sk_letter_id', 'sk_letters.id')->where('e2.employee_name', 'like', "%$k%"))))
+                    ->whereColumn('se2.sk_letter_id', 'sk_letters.id')->where('e2.employee_name', 'like', $like($k)))))
             ->orderColumn('effective_date', 'sk_letters.effective_date $1')
-            ->addColumn('status_label', function ($row) {
-                return match ($row->status) {
-                    'Draft'             => $row->returned_at ? 'Dikembalikan' : 'Draft',
-                    'Approved HR'       => 'Menunggu ' . ($row->approver_2_name ?? 'approver 2'),
-                    'Approved Director' => 'Menunggu ' . ($row->approver_3_name ?? 'approver 3'),
-                    SkLetter::FINAL_STATUS => 'Disetujui',
-                    'Cancelled'         => 'Dibatalkan',
-                    default             => $row->status,
-                };
-            })
-            ->addColumn('my_turn', fn($row) => $me && (
-                ($row->status === 'Approved HR' && $row->approver_2 === $me->id)
-                || ($row->status === 'Approved Director' && $row->approver_3 === $me->id)))
+            ->addColumn('status_label', fn($row) => $row->status === 'Pending' && $row->current_approver_name
+                ? 'Menunggu ' . $row->current_approver_name
+                : (SkLetter::STATUS_LABELS[$row->status] ?? $row->status))
+            ->addColumn('progress', fn($row) => $row->status === 'Pending' && $row->step_count ? "{$row->approved_count} dari {$row->step_count} menyetujui" : null)
+            ->addColumn('my_turn', fn($row) => $me && $row->status === 'Pending' && $row->current_approver_id === $me->id)
             ->addColumn('effective_label', fn($row) => $fmt($row->effective_date))
             ->addColumn('inactive_label', fn($row) => $fmt($row->inactive_date))
             ->addColumn('show_url', fn($row) => route('SkLetters.show', $row->id))
@@ -164,6 +170,8 @@ class SkLetterController extends Controller
         $people = DB::table('employees_tables as e')
             ->leftJoin('position_tables as p', 'p.id', '=', 'e.position_id')
             ->where('e.status', 'Active')->whereNull('e.deleted_at')
+            // Yang mengajukan tidak boleh menjadi approver
+            ->when($this->me(), fn($q) => $q->where('e.id', '!=', $this->me()->id))
             ->orderBy('e.employee_name')
             ->get(['e.id', 'e.employee_name', 'e.employee_pengenal', 'p.name as position']);
 
@@ -214,8 +222,8 @@ class SkLetterController extends Controller
             'sk_type_id'      => 'required|exists:sk_type,id',
             'title'           => 'required|string|max:255',
             'company_id'      => 'required|exists:company_tables,id',
-            'approver_2'      => 'required|different:approver_3|exists:employees_tables,id',
-            'approver_3'      => 'nullable|exists:employees_tables,id',
+            'approvers'       => 'required|array|min:1|max:' . SkLetter::MAX_APPROVERS,
+            'approvers.*'     => ['distinct', Rule::exists('employees_tables', 'id')->where('status', 'Active')->whereNull('deleted_at')],
             'effective_date'  => 'required|date',
             'inactive_date'   => 'nullable|date|after:effective_date',
             'location'        => 'nullable|string|max:255',
@@ -244,8 +252,10 @@ class SkLetterController extends Controller
         ], [
             'employees.required'               => 'Tambahkan minimal satu karyawan.',
             'employees.*.employee_id.distinct' => 'Karyawan yang sama dipilih lebih dari sekali.',
-            'approver_2.required'              => 'Pilih approver 2 (yang menyetujui setelah HR).',
-            'approver_2.different'             => 'Approver 2 dan approver 3 harus orang yang berbeda.',
+            'approvers.required'               => 'Pilih minimal satu approver.',
+            'approvers.max'                    => 'Maksimal ' . SkLetter::MAX_APPROVERS . ' approver.',
+            'approvers.*.distinct'             => 'Approver tidak boleh dipilih dua kali.',
+            'approvers.*.exists'               => 'Approver harus karyawan aktif.',
             'inactive_date.after'              => 'Tanggal berakhir harus setelah tanggal berlaku.',
             'title.required'                   => 'Judul SK wajib diisi.',
             'effective_date.required'          => 'Tanggal berlaku wajib diisi.',
@@ -274,21 +284,23 @@ class SkLetterController extends Controller
         $this->authorizeView($skletter);
 
         $skletter->load([
-            'sktype', 'company', 'approver1', 'approver2', 'approver3', 'menimbang', 'mengingat', 'keputusan', 'contracts',
+            'sktype', 'company', 'approver1', 'menimbang', 'mengingat', 'keputusan', 'contracts', 'approvals.employee',
             'employees' => fn($q) => $q->orderBy('employee_name'),
         ]);
         $names = fn(string $table, string $col, string $label) => DB::table($table)->pluck($label, $col);
-
         $me = $this->me();
-        $step = $skletter->currentStep();
+        $canSubmit = $this->canManage() && $this->canSubmitSk();
 
         return view('pages.SkLetters.show', [
             'skletter'    => $skletter,
             'canManage'   => $this->canManage(),
-            'canEdit'     => $this->canManage() && $this->canSubmitSk() && $skletter->status === 'Draft',
-            'canSubmit'   => $this->canManage() && $this->canSubmitSk() && $skletter->status === 'Draft',
-            'canCancel'   => $this->canManage() && $this->canSubmitSk() && !in_array($skletter->status, [SkLetter::FINAL_STATUS, 'Cancelled'], true),
-            'myTurn'      => $me && $step && $skletter->{$step[0]} === $me->id,
+            'canEdit'     => $canSubmit && $skletter->isEditable(),
+            'canSubmit'   => $canSubmit && $skletter->isEditable(),
+            'canCancel'   => $canSubmit && !in_array($skletter->status, [SkLetter::FINAL_STATUS, 'Cancelled'], true),
+            'myTurn'      => $me && $skletter->currentApproverId() === $me->id,
+            // Langkah per putaran (terbaru dulu) untuk panel persetujuan & riwayat putaran sebelumnya
+            'rounds'      => $skletter->approvals->toBase()->sortBy('sequence')->groupBy('round')->sortKeysDesc(),
+            'planned'     => Employee::whereIn('id', $skletter->approver_ids ?? [])->pluck('employee_name', 'id'),
             'returnedBy'  => $skletter->returned_by ? Employee::find($skletter->returned_by)?->employee_name : null,
             'positions'   => $names('position_tables', 'id', 'name'),
             'departments' => $names('departments_tables', 'id', 'department_name'),
@@ -300,10 +312,10 @@ class SkLetterController extends Controller
         ]);
     }
 
-    /** Permission SubmitSkLetters, dan hanya selama SK masih Draft. */
+    /** Permission SubmitSkLetters, dan hanya selama SK masih Draft atau dikembalikan. */
     private function canEdit(SkLetter $skletter): bool
     {
-        return $skletter->status === 'Draft' && $this->canManage() && $this->canSubmitSk();
+        return $skletter->isEditable() && $this->canManage() && $this->canSubmitSk();
     }
 
     // Nama parameter harus sama dengan route ({skletter}) supaya route model binding jalan
@@ -311,7 +323,7 @@ class SkLetterController extends Controller
     {
         if (!$this->canEdit($skletter)) {
             return redirect()->route('SkLetters.show', $skletter)
-                ->with('error', 'Mengubah SK butuh permission SubmitSkLetters, dan hanya selama SK masih Draft.');
+                ->with('error', 'Mengubah SK butuh permission SubmitSkLetters, dan hanya selama SK masih Draft atau dikembalikan.');
         }
 
         $skletter->load(['employees', 'menimbang', 'mengingat', 'keputusan']);
@@ -323,7 +335,7 @@ class SkLetterController extends Controller
     {
         if (!$this->canEdit($skletter)) {
             return redirect()->route('SkLetters.show', $skletter)
-                ->with('error', 'Mengubah SK butuh permission SubmitSkLetters, dan hanya selama SK masih Draft.');
+                ->with('error', 'Mengubah SK butuh permission SubmitSkLetters, dan hanya selama SK masih Draft atau dikembalikan.');
         }
 
         $validated = $this->validated($request);
@@ -337,28 +349,30 @@ class SkLetterController extends Controller
             return back()->with('error', 'SK gagal disimpan. Silakan coba lagi.')->withInput();
         }
 
-        return redirect()->route('SkLetters.show', $skletter)->with('success', 'Perubahan SK disimpan.');
+        return redirect()->route('SkLetters.show', $skletter)->with('success', 'Perubahan SK disimpan.'
+            . ($skletter->fresh()->status === 'Revision' ? ' Ajukan ulang supaya persetujuan dimulai lagi dari approver pertama.' : ''));
     }
 
     public function submit(SkLetter $skletter): RedirectResponse
     {
         abort_unless($this->canManage() && $this->canSubmitSk() && $this->me(), 403, 'Mengajukan SK butuh permission SubmitSkLetters.');
-        $this->service->submit($skletter, $this->me());
+        $sk = $this->service->submit($skletter, $this->me());
 
         return redirect()->route('SkLetters.show', $skletter)
-            ->with('success', 'SK diajukan. Menunggu persetujuan ' . ($skletter->fresh()->approver2?->employee_name ?? 'approver 2') . '.');
+            ->with('success', trim('SK diajukan. ' . $sk->status_label . '. ' . $this->service->lastMailNotice()));
     }
 
-    public function approve(SkLetter $skletter): RedirectResponse
+    public function approve(Request $request, SkLetter $skletter): RedirectResponse
     {
         abort_unless($this->me(), 403);
-        $sk = $this->service->approve($skletter, $this->me());
+        $data = $request->validate(['note' => 'nullable|string|max:1000']);
+        $sk = $this->service->approve($skletter, $this->me(), $data['note'] ?? null);
 
         $message = $sk->isFinal()
-            ? 'SK disetujui penuh. ' . ($sk->effective_date->isFuture()
+            ? 'Semua approver sudah menyetujui, SK sah. ' . ($sk->effective_date->isFuture()
                 ? 'Perubahan jabatan dan penempatan diterapkan otomatis pada ' . $sk->effective_date->locale('id')->translatedFormat('d F Y') . '.'
                 : 'Perubahan sudah diterapkan ke data karyawan.')
-            : 'Disetujui. Diteruskan ke ' . ($sk->approver3?->employee_name ?? 'approver 3') . '.';
+            : trim('Disetujui. ' . $sk->status_label . '. ' . $this->service->lastMailNotice());
 
         return redirect()->route('SkLetters.show', $skletter)->with('success', $message);
     }
@@ -378,43 +392,73 @@ class SkLetterController extends Controller
     public function cancel(SkLetter $skletter): RedirectResponse
     {
         abort_unless($this->canManage() && $this->canSubmitSk(), 403, 'Membatalkan SK butuh permission SubmitSkLetters.');
-        $this->service->cancel($skletter);
+        $this->service->cancel($skletter, $this->me());
 
         return redirect()->route('SkLetters.show', $skletter)->with('success', 'SK dibatalkan.');
     }
 
+    /**
+     * PDF SK: satu salinan per karyawan (gaji bersifat pribadi), masing-masing mulai di halaman baru.
+     * Tanda tangan: pengaju (HR) lalu approver berurutan; selama belum sah ada watermark DRAFT.
+     */
     public function viewPdf(SkLetter $skLetter)
     {
         $this->authorizeView($skLetter);
 
-        $skLetter->load(['sktype', 'company', 'approver1', 'approver2', 'approver3', 'menimbang', 'mengingat', 'keputusan', 'employees']);
+        $skLetter->load(['sktype', 'company', 'approver1', 'menimbang', 'mengingat', 'keputusan', 'employees', 'approvals.employee']);
 
         // Tanda tangan dari S3 disisipkan sebagai data URI (dompdf tidak membaca S3 / URL berlogin)
         $image = function (?string $path): ?string {
             if (!$path) return null;
             try {
-                if (!Storage::disk('s3')->exists($path)) return null;
-                return 'data:image/png;base64,' . base64_encode(Storage::disk('s3')->get($path));
+                return Storage::disk('s3')->exists($path) ? 'data:image/png;base64,' . base64_encode(Storage::disk('s3')->get($path)) : null;
             } catch (\Throwable $e) {
                 return null;
             }
         };
-        $signatures = [
-            1 => $skLetter->approver_1_at ? $image($skLetter->approver_1_signature) : null,
-            2 => $skLetter->approver_2_at ? $image($skLetter->approver_2_signature) : null,
-            3 => $skLetter->approver_3_at ? $image($skLetter->approver_3_signature) : null,
-        ];
         $titleOf = fn(?Employee $e) => $e ? ($e->primaryPosition()->value('position_tables.name') ?? Position::find($e->position_id)?->name) : null;
-        $titles = [1 => $titleOf($skLetter->approver1), 2 => $titleOf($skLetter->approver2), 3 => $titleOf($skLetter->approver3)];
+
+        // Penanda tangan: pengaju, lalu langkah putaran terakhir; kalau belum pernah diajukan / dikembalikan, urutan rencana
+        $submitted = $skLetter->round > 0 && !$skLetter->isEditable() && $skLetter->approver_1;
+        $signers = collect();
+        if ($submitted) {
+            $signers->push(['role' => 'Diajukan oleh', 'name' => $skLetter->approver1?->employee_name ?? '-', 'title' => $titleOf($skLetter->approver1),
+                'done' => true, 'at' => $skLetter->approver_1_at, 'signature' => $image($skLetter->approver_1_signature)]);
+            foreach ($skLetter->approvals->where('round', $skLetter->round)->sortBy('sequence') as $step) {
+                $done = $step->status === 'approved';
+                $signers->push(['role' => 'Disetujui oleh', 'name' => $step->employee?->employee_name ?? '-', 'title' => $titleOf($step->employee),
+                    'done' => $done, 'at' => $step->acted_at, 'signature' => $done ? $image($step->signature_path) : null]);
+            }
+        } else {
+            $planned = Employee::whereIn('id', $skLetter->approver_ids ?? [])->get()->keyBy('id');
+            foreach ($skLetter->approver_ids ?? [] as $id) {
+                $e = $planned[$id] ?? null;
+                $signers->push(['role' => 'Disetujui oleh', 'name' => $e?->employee_name ?? '-', 'title' => $titleOf($e), 'done' => false, 'at' => null, 'signature' => null]);
+            }
+        }
+
+        // Gaji sebelum SK (pembanding "sebelumnya"), hanya untuk jenis SK yang mengubah gaji
+        $previousPay = [];
+        if ($skLetter->sktype?->affects_salary && $skLetter->effective_date) {
+            foreach ($skLetter->employees as $e) {
+                $previousPay[$e->id] = EmployeeSalary::where('employee_id', $e->id)
+                    ->whereDate('effective_date', '<', $skLetter->effective_date->toDateString())
+                    ->orderByDesc('effective_date')->first(['basic_salary', 'position_allowance', 'daily_rate']);
+            }
+        }
+
         $names = [
             'positions'   => DB::table('position_tables')->pluck('name', 'id'),
             'departments' => DB::table('departments_tables')->pluck('department_name', 'id'),
             'stores'      => DB::table('stores_tables')->pluck('name', 'id'),
+            'gradings'    => DB::table('grading')->pluck('grading_name', 'id'),
+            'groups'      => DB::table('groups_tables')->pluck('group_name', 'id'),
         ];
+        $logo = $skLetter->company?->foto && is_file(public_path('storage/' . $skLetter->company->foto)) ? public_path('storage/' . $skLetter->company->foto) : null;
 
-        $pdf = Pdf::loadView('pages.SkLetters.pdf', compact('skLetter', 'signatures', 'titles', 'names'))
+        $pdf = Pdf::loadView('pages.SkLetters.pdf', compact('skLetter', 'signers', 'names', 'previousPay', 'logo'))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->stream('SK-' . str_replace('/', '-', $skLetter->sk_number) . '.pdf');
+        return $pdf->stream(($skLetter->isFinal() ? '' : 'DRAFT-') . 'SK-' . str_replace('/', '-', $skLetter->sk_number) . '.pdf');
     }
 }

@@ -621,7 +621,7 @@ if ($roster && $roster->day_type === 'Public Holiday') {
 
         $raw['roster'] = null;
         if ($employee) {
-            $r = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+            $r = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
                 ->where('employee_id', $employee->id)->whereDate('date', $date)->first();
             if ($r) {
                 $raw['roster'] = [
@@ -690,7 +690,7 @@ private function buildFingerprintResult(
         ->keyBy(fn($e) => $e->pin . '_' . Carbon::parse($e->scan_date)->toDateString());
     $editedKeys = $editedFingerprints->keys()->toArray();
 
-    $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+    $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
         ->select('id', 'employee_id', 'shift_id', 'date', 'day_type')
         ->whereIn('employee_id', $employeeIds)
         ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()])
@@ -1084,7 +1084,7 @@ $spvPin = !$canManage ? $user->employee?->pin : null;
         $employees   = $employeesQuery->get()->keyBy('pin');
         $employeeIds = $employees->pluck('id')->filter()->values()->toArray();
 
-        $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+        $rosters = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
             ->select('id', 'employee_id', 'shift_id', 'date', 'day_type')
             ->whereIn('employee_id', $employeeIds)
             ->whereBetween('date', [$startDate->toDateString(), $endDate->toDateString()])

@@ -52,6 +52,26 @@ class AttendanceController extends Controller
         return $today;
     }
 
+    /**
+     * Absen dikunci kalau roster tanggal kerja belum diatur: tidak ada roster sama sekali,
+     * atau roster Work tanpa shift. Mengembalikan [code, pesan] atau null kalau boleh absen.
+     * Roster selain Work (Off, Leave, dll.) tidak dikunci di sini.
+     */
+    private function rosterLock(Employee $employee, string $workDate): ?array
+    {
+        $roster = $employee->rosters()->whereDate('date', $workDate)->first(['id', 'day_type', 'shift_id']);
+        $tgl = Carbon::parse($workDate)->locale('id')->translatedFormat('l, d F Y');
+
+        if (!$roster) {
+            return ['ROSTER_NOT_SET', "Roster Anda untuk {$tgl} belum diatur. Minta atasan atau HR mengatur roster dulu, setelah itu absen bisa dilakukan."];
+        }
+        if ($roster->day_type === 'Work' && !$roster->shift_id) {
+            return ['SHIFT_NOT_SET', "Roster Anda untuk {$tgl} belum punya shift. Minta atasan atau HR melengkapi roster dulu, setelah itu absen bisa dilakukan."];
+        }
+
+        return null;
+    }
+
     /** Shift kerja di tanggal kerja (null kalau tidak ada roster Work dengan shift). */
     private function shiftFor(Employee $employee, string $workDate): ?\App\Models\Shifts
     {
@@ -143,13 +163,18 @@ class AttendanceController extends Controller
 
         try {
             $workDate = $this->resolveWorkDate($employee);
-            $allLogs  = AttendanceLog::where('employee_id', $employee->id)->where('work_date', $workDate)->get(['type', 'session', 'logged_at']);
+            $allLogs  = AttendanceLog::where('employee_id', $employee->id)->where('work_date', $workDate)->get(['id', 'type', 'session', 'logged_at']);
             $shift    = $this->shiftFor($employee, $workDate);
             $session  = $this->resolveSession($shift, $workDate, $allLogs);
             $isSplit  = $shift?->isSplit() ?? false;
             $existing = $allLogs->filter(fn($l) => (int) $l->session === $session);
             $checkinLog = $existing->firstWhere('type', 'checkin');
             $target   = $isSplit ? "blok {$session} shift ini" : 'shift ini';
+
+            // Roster wajib ada sebelum check-in. Check-out tetap boleh untuk menutup check-in yang sudah ada.
+            if ($type === 'checkin' && !$checkinLog && ($rosterLock = $this->rosterLock($employee, $workDate))) {
+                return response()->json(['success' => false, 'message' => $rosterLock[1], 'code' => $rosterLock[0], 'work_date' => $workDate], 403);
+            }
 
             if ($type === 'checkin' && $checkinLog) {
                 return response()->json(['success' => false, 'message' => "Anda sudah melakukan check-in untuk {$target}", 'code' => 'ALREADY_CHECKED_IN', 'session' => $session], 422);
@@ -192,6 +217,7 @@ class AttendanceController extends Controller
                 $log = AttendanceLog::create([
                     'employee_id'         => $employee->id,
                     'store_id'            => $location['store_id'],
+                    'attendance_point_id' => $location['point_id'] ?? null,
                     'work_date'           => $workDate,
                     'type'                => $type,
                     'session'             => $session,
@@ -238,6 +264,8 @@ class AttendanceController extends Controller
             'total_sessions' => $isSplit ? 2 : 1,
         ];
         if ($type === 'checkout') {
+            // Pelacakan lokasi (store_bound): keluar radius yang belum kembali ditutup saat check-out
+            AttendanceTrackingController::closeOnCheckout($checkinLog, $log->logged_at);
             $data['checkin_at']            = $checkinLog->logged_at;
             $data['work_duration_minutes'] = (int) $checkinLog->logged_at->diffInMinutes($log->logged_at);
         }
@@ -286,8 +314,13 @@ class AttendanceController extends Controller
             ->orderBy('logged_at', 'asc')
             ->get();
 
+        // Catatan keluar radius (pelacakan lokasi store_bound), per tanggal kerja
+        $leaves = \App\Models\AttendanceLocationEvent::where('employee_id', $employee->id)
+            ->whereBetween('work_date', [$startDate, $endDate])->orderBy('left_at')->get()
+            ->groupBy(fn($e) => $e->work_date->toDateString());
+
         // Group by work_date → per hari ada checkin + checkout
-        $grouped = $logs->groupBy(fn($l) => Carbon::parse($l->work_date)->toDateString())->map(function ($dayLogs, $workDate) {
+        $grouped = $logs->groupBy(fn($l) => Carbon::parse($l->work_date)->toDateString())->map(function ($dayLogs, $workDate) use ($leaves) {
             // Split shift punya dua sesi: check-in pertama dan check-out terakhir mewakili hari itu,
             // durasi dijumlah per sesi (jeda tidak dihitung).
             $checkin  = $dayLogs->where('type', 'checkin')->sortBy('session')->first();
@@ -327,6 +360,8 @@ class AttendanceController extends Controller
                     'is_offsite'         => $checkout->is_offsite,
                     'flag_reason'        => $checkout->flag_reason,
                 ] : null,
+                // Keluar dari radius lokasi kerja selama jam kerja
+                'location_events'       => ($leaves[$workDate] ?? collect())->map->toApi()->values(),
             ];
         })->values();
 
@@ -361,6 +396,9 @@ class AttendanceController extends Controller
                     'checkin_at'      => null,
                     'checkout_time'   => null,
                     'checkout_at'     => null,
+                    'locked'          => false,
+                    'lock_code'       => null,
+                    'lock_message'    => null,
                 ],
             ]);
         }
@@ -383,6 +421,19 @@ class AttendanceController extends Controller
 
         $nextAction = !$checkin ? 'checkin' : (!$checkout ? 'checkout' : 'done');
 
+        // location_flexible: absen hanya di titik absen (Attendance Mobile Setting) yang ditugaskan
+        $isPointBased = $employee->attendance_type === Employee::ATTENDANCE_LOCATION_FLEXIBLE;
+        $points = $isPointBased ? $this->attendancePointsFor($employee) : collect();
+
+        // Belum ada absen hari ini dan roster / titik absen belum diatur: aplikasi menampilkan layar terkunci
+        $lock = $todayLog->isEmpty() ? $this->rosterLock($employee, $workDate) : null;
+        if (!$lock && $todayLog->isEmpty() && $isPointBased && $points->isEmpty()) {
+            $lock = ['NO_ATTENDANCE_POINT', 'Titik absen Anda belum diatur. Minta HR menambahkan Anda di Attendance Mobile Setting, setelah itu absen bisa dilakukan.'];
+        }
+        if ($lock) {
+            $nextAction = 'locked';
+        }
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -399,7 +450,14 @@ class AttendanceController extends Controller
                 'total_sessions' => $isSplit ? 2 : 1,
                 'shift_name'     => $shift?->shift_name,
                 'shift_time'     => $shift?->time_label,
+                'shift_rest'     => $shift?->rest_label ?: null,
                 'sessions'       => $this->sessionSummary($shift, $todayLog),
+                // Kunci roster: locked = true berarti halaman absen tidak boleh dipakai
+                'locked'         => (bool) $lock,
+                'lock_code'      => $lock[0] ?? null,
+                'lock_message'   => $lock[1] ?? null,
+                // location_flexible: area yang boleh dipakai absen
+                'attendance_points' => $points->map->toApi()->values(),
             ],
         ]);
     }
@@ -439,7 +497,7 @@ class AttendanceController extends Controller
 
         $rosters = $employee->rosters()
             ->whereBetween('date', [$startDate, $endDate])
-            ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+            ->with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
             ->orderBy('date')
             ->get();
 
@@ -457,6 +515,10 @@ class AttendanceController extends Controller
                 'break_start' => $roster->shift?->isSplit() ? $roster->shift->break_start : null,
                 'break_end' => $roster->shift?->isSplit() ? $roster->shift->break_end : null,
                 'time_label' => $roster->shift?->time_label,
+                // Jam istirahat (informasi): "12:00-13:00" atau null
+                'rest_start' => $roster->shift?->rest_start ? substr((string) $roster->shift->rest_start, 0, 5) : null,
+                'rest_end'   => $roster->shift?->rest_end ? substr((string) $roster->shift->rest_end, 0, 5) : null,
+                'rest_label' => $roster->shift?->rest_label ?: null,
                 'notes' => $roster->notes,
                 'is_today' => $date->isToday(),
             ];

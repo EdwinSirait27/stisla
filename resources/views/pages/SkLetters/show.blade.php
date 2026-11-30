@@ -12,20 +12,26 @@
     $jam = fn($d) => $d ? \Carbon\Carbon::parse($d)->timezone(config('app.timezone'))->locale('id')->translatedFormat('d M Y, H:i') : '';
     $rp = fn($v) => $v !== null ? 'Rp ' . number_format((float) $v, 0, ',', '.') : null;
     $badge = match ($sk->status) {
-        'Draft' => $sk->returned_at ? 'is-returned' : 'is-draft',
-        'Approved HR', 'Approved Director' => 'is-waiting',
-        \App\Models\SkLetter::FINAL_STATUS => 'is-approved',
-        'Cancelled' => 'is-cancelled',
-        default => '',
+        'Draft' => 'is-draft', 'Revision' => 'is-returned', 'Pending' => 'is-waiting',
+        \App\Models\SkLetter::FINAL_STATUS => 'is-approved', 'Cancelled' => 'is-cancelled', default => '',
     };
     $applyLater = $sk->isFinal() && $sk->effective_date && $sk->effective_date->isFuture();
     $menetapkan = trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li)\s*/?>#i', "\n", (string) $sk->menetapkan_text)), ENT_QUOTES));
-    $steps = [
-        1 => ['who' => $sk->approver1, 'at' => $sk->approver_1_at, 'role' => 'HR, mengajukan'],
-        2 => ['who' => $sk->approver2, 'at' => $sk->approver_2_at, 'role' => 'Approver 2'],
-    ];
-    if ($sk->approver_3) $steps[3] = ['who' => $sk->approver3, 'at' => $sk->approver_3_at, 'role' => 'Approver 3'];
-    $nowStep = match ($sk->status) { 'Draft' => 1, 'Approved HR' => 2, 'Approved Director' => 3, default => null };
+    // Persetujuan berurutan: langkah putaran sekarang; putaran sebelumnya untuk riwayat
+    $current = $rounds->get($sk->round) ?? collect();
+    $previous = $rounds->except([$sk->round]);
+    $done = $current->where('status', 'approved')->count();
+    $chainText = collect($sk->approver_ids ?? [])->values()->map(fn($id, $i) => ($i + 1) . '. ' . ($planned[$id] ?? '-'))->implode(', ');
+    $isLastStep = ($sk->currentStep()?->sequence ?? 0) >= $current->count();
+    $stateText = fn($s) => match ($s->status) {
+        'approved' => 'Disetujui ' . $jam($s->acted_at),
+        'pending'  => 'Sedang menunggu persetujuan',
+        'returned' => 'Mengembalikan ' . $jam($s->acted_at),
+        'voided'   => 'Tidak berlaku',
+        default    => 'Belum giliran',
+    };
+    $stepClass = fn($s) => match ($s->status) { 'approved' => 'is-done', 'pending', 'returned' => 'is-now', default => '' };
+    $showCurrent = $current->isNotEmpty() && $sk->status !== 'Revision';
 @endphp
 
 @section('main')
@@ -46,9 +52,9 @@
                         <a href="{{ route('SkLetters.edit', $sk->id) }}" class="pr-btn"><i class="fas fa-pen" aria-hidden="true"></i> Ubah</a>
                     @endif
                     @if ($canSubmit)
-                        <form method="POST" action="{{ route('SkLetters.submit', $sk->id) }}" class="sk-confirm" data-confirm="Ajukan SK ini ke {{ $sk->approver2?->employee_name ?? 'approver 2' }}? Setelah diajukan, SK tidak bisa diubah kecuali dikembalikan.">
+                        <form method="POST" action="{{ route('SkLetters.submit', $sk->id) }}" class="sk-confirm" data-confirm="{{ $sk->status === 'Revision' ? 'Ajukan ulang' : 'Ajukan' }} SK ini? Persetujuan berurutan: {{ $chainText ?: '-' }}. Setelah diajukan, SK tidak bisa diubah kecuali dikembalikan.">
                             @csrf
-                            <button type="submit" class="pr-btn pr-btn-primary"><i class="fas fa-paper-plane" aria-hidden="true"></i> Ajukan untuk persetujuan</button>
+                            <button type="submit" class="pr-btn pr-btn-primary"><i class="fas fa-paper-plane" aria-hidden="true"></i> {{ $sk->status === 'Revision' ? 'Ajukan ulang' : 'Ajukan untuk persetujuan' }}</button>
                         </form>
                     @endif
                     @if ($canCancel)
@@ -65,13 +71,13 @@
             @if ($errors->any())
                 <div class="emp-errors" role="alert"><strong>Belum bisa diproses.</strong><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>
             @endif
-            @if ($sk->status === 'Draft' && $sk->returned_at)
-                <p class="sk-notice is-warn"><strong>Dikembalikan oleh {{ $returnedBy ?? 'approver' }} ({{ $jam($sk->returned_at) }}):</strong> {{ $sk->returned_note }}</p>
+            @if ($sk->status === 'Revision')
+                <p class="sk-notice is-warn"><strong>Dikembalikan oleh {{ $returnedBy ?? 'approver' }} ({{ $jam($sk->returned_at) }}):</strong> {{ $sk->returned_note }} @if ($canEdit) Perbaiki lewat <strong>Ubah</strong>, lalu <strong>Ajukan ulang</strong>; persetujuan dimulai lagi dari approver pertama.@endif</p>
             @elseif ($sk->status === 'Draft' && $canSubmit)
-                <p class="sk-notice is-info">SK ini masih Draft. Periksa isinya, lalu tekan <strong>Ajukan untuk persetujuan</strong>.</p>
+                <p class="sk-notice is-info">SK ini masih Draft. Periksa isinya dan PDF-nya, lalu tekan <strong>Ajukan untuk persetujuan</strong>. Approver menyetujui berurutan: {{ $chainText ?: 'belum dipilih' }}.</p>
             @elseif ($sk->isFinal())
                 <p class="sk-notice is-ok">
-                    Disetujui penuh {{ $jam($sk->completed_at) }}.
+                    Sah {{ $jam($sk->completed_at) }} setelah disetujui semua approver.
                     {{ $applyLater ? 'Jabatan dan penempatan berubah otomatis pada ' . $tgl($sk->effective_date) . '; gaji baru sudah dicatat dan berlaku mulai tanggal itu.' : 'Perubahan sudah diterapkan ke data karyawan.' }}
                 </p>
             @endif
@@ -81,13 +87,15 @@
                     <div class="pr-panel-head">
                         <div>
                             <h2 class="pr-panel-title" id="h-decide">Giliran Anda menyetujui</h2>
-                            <span class="pr-panel-sub">Periksa daftar karyawan, perubahan, dan gaji di bawah. Tanda tangan dari profil Anda ikut tercetak di PDF.</span>
+                            <span class="pr-panel-sub">Anda approver ke-{{ $sk->currentStep()?->sequence }} dari {{ $current->count() }}. Periksa daftar karyawan, perubahan, dan gaji di bawah. Tanda tangan dari profil Anda ikut tercetak di PDF.</span>
                         </div>
                     </div>
                     <div class="sk-decide">
-                        <form method="POST" action="{{ route('SkLetters.approve', $sk->id) }}" class="sk-confirm" data-confirm="Setujui SK {{ $sk->sk_number }}?">
+                        <form method="POST" action="{{ route('SkLetters.approve', $sk->id) }}" class="sk-confirm" data-confirm="Setujui SK {{ $sk->sk_number }}? {{ $isLastStep ? 'Anda approver terakhir: setelah disetujui, SK sah dan perubahan diterapkan ke data karyawan.' : 'Setelah disetujui, SK diteruskan ke approver berikutnya.' }}">
                             @csrf
-                            <button type="submit" class="pr-btn pr-btn-primary"><i class="fas fa-check" aria-hidden="true"></i> Setujui</button>
+                            <label for="approve-note" class="emp-help" style="font-weight:700;color:var(--pr-ink)">Catatan (opsional)</label>
+                            <textarea id="approve-note" name="note" class="emp-input" rows="2" maxlength="1000"></textarea>
+                            <button type="submit" class="pr-btn pr-btn-primary" style="margin-top:8px"><i class="fas fa-check" aria-hidden="true"></i> Setujui</button>
                         </form>
                         <form method="POST" action="{{ route('SkLetters.return', $sk->id) }}">
                             @csrf
@@ -196,27 +204,47 @@
 
                 <aside>
                     <section class="pr-panel" aria-labelledby="h-steps">
-                        <div class="pr-panel-head"><div><h2 class="pr-panel-title" id="h-steps">Persetujuan</h2><span class="pr-panel-sub">Berurutan, dari atas ke bawah.</span></div></div>
+                        <div class="pr-panel-head"><div>
+                            <h2 class="pr-panel-title" id="h-steps">Persetujuan</h2>
+                            <span class="pr-panel-sub">
+                                @if ($showCurrent){{ $done }} dari {{ $current->count() }} menyetujui{{ $sk->round > 1 ? ', pengajuan ke-' . $sk->round : '' }}.
+                                @else Berurutan dari atas; dipakai saat diajukan.@endif
+                            </span>
+                        </div></div>
                         <ol class="sk-steps">
-                            @foreach ($steps as $n => $s)
-                                @php
-                                    // Saat Draft belum ada yang menyetujui (data lama bisa menyimpan waktu approver 1 di Draft)
-                                    $done = $s['at'] && $sk->status !== 'Draft';
-                                    $state = $done ? 'is-done' : ($nowStep === $n && $sk->status !== 'Cancelled' ? 'is-now' : '');
-                                @endphp
-                                <li class="sk-step {{ $state }}">
-                                    <span class="sk-step-num" aria-hidden="true">{{ $n }}</span>
-                                    <div>
-                                        <strong>{{ $s['who']?->employee_name ?? 'Belum dipilih' }}</strong>
-                                        <span>{{ $s['role'] }}.
-                                            @if ($done) {{ $n === 1 ? 'Diajukan' : 'Disetujui' }} {{ $jam($s['at']) }}
-                                            @elseif ($state === 'is-now') {{ $n === 1 ? 'Menunggu diajukan' : 'Sedang menunggu persetujuan' }}
-                                            @else Belum @endif
-                                        </span>
-                                    </div>
+                            @if ($showCurrent && $sk->approver1)
+                                <li class="sk-step is-done">
+                                    <span class="sk-step-num" aria-hidden="true"><i class="fas fa-paper-plane"></i></span>
+                                    <div><strong>{{ $sk->approver1->employee_name }}</strong><span>Mengajukan {{ $jam($sk->approver_1_at) }}</span></div>
                                 </li>
-                            @endforeach
+                            @endif
+                            @if ($showCurrent)
+                                @foreach ($current as $st)
+                                    <li class="sk-step {{ $stepClass($st) }}">
+                                        <span class="sk-step-num" aria-hidden="true">{{ $st->sequence }}</span>
+                                        <div><strong>{{ $st->employee?->employee_name }}</strong><span>{{ $stateText($st) }}</span>@if ($st->note)<q>“{{ $st->note }}”</q>@endif</div>
+                                    </li>
+                                @endforeach
+                            @else
+                                @forelse (array_values($sk->approver_ids ?? []) as $i => $id)
+                                    <li class="sk-step">
+                                        <span class="sk-step-num" aria-hidden="true">{{ $i + 1 }}</span>
+                                        <div><strong>{{ $planned[$id] ?? 'Karyawan tidak ditemukan' }}</strong><span>{{ $sk->status === 'Revision' ? 'Mulai lagi saat diajukan ulang' : 'Menunggu diajukan' }}</span></div>
+                                    </li>
+                                @empty
+                                    <li class="sk-step"><div><strong>Belum ada approver</strong><span>Pilih lewat Ubah.</span></div></li>
+                                @endforelse
+                            @endif
                         </ol>
+                        @if ($previous->isNotEmpty() || ($sk->status === 'Revision' && $current->isNotEmpty()))
+                            <details class="sk-prev">
+                                <summary>Riwayat pengajuan sebelumnya</summary>
+                                @foreach ($sk->status === 'Revision' ? $rounds : $previous as $round => $steps)
+                                    <p><strong>Pengajuan ke-{{ $round }}</strong></p>
+                                    @foreach ($steps as $st)<div>{{ $st->sequence }}. {{ $st->employee?->employee_name }}: {{ $stateText($st) }}{{ $st->note ? ', "' . $st->note . '"' : '' }}</div>@endforeach
+                                @endforeach
+                            </details>
+                        @endif
                     </section>
 
                     @if ($sk->notes && $canManage)

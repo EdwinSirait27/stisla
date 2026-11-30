@@ -216,6 +216,7 @@ class AttendanceMobileController extends Controller
         $query = AttendanceLog::with([
             'employee:id,employee_name,employee_pengenal,company_id,status_employee,attendance_type',
             'store:id,name,geofence_radius',
+            'attendancePoint:id,name,radius',
             'employee.company:id,name',
             'employee.department' => fn($q) => $q->wherePivot('is_primary', true),
             'createdBy.employee:id,employee_name',
@@ -277,7 +278,7 @@ class AttendanceMobileController extends Controller
             ->addColumn('employee_pengenal', fn($log) => $log->employee?->employee_pengenal ?? '-')
             ->addColumn('company_name', fn($log) => $log->employee?->company?->name ?? '-')
             ->addColumn('department_name', fn($log) => $log->employee?->department?->first()?->department_name ?? '-')
-            ->addColumn('store_name', fn($log) => $log->store?->name ?? 'Work From Anywhere')
+            ->addColumn('store_name', fn($log) => $log->store?->name ?? ($log->attendancePoint ? 'Titik absen: ' . $log->attendancePoint->name : 'Work From Anywhere'))
             ->addColumn('is_manual', fn($log) => $log->latitude === null)
             // Label blok hanya untuk sesi 2 split shift; sesi 1 tampil seperti absen biasa
             ->addColumn('is_split_session', fn($log) => (int) $log->session > 1)
@@ -291,7 +292,7 @@ class AttendanceMobileController extends Controller
             ->addColumn('logged_full', fn($log) => optional($log->logged_at)->timezone(config('app.timezone'))->format('d M Y H:i'))
             ->editColumn('work_date', fn($log) => $log->work_date ? Carbon::parse($log->work_date)->toDateString() : null)
             ->editColumn('distance_from_store', fn($log) => $log->distance_from_store !== null ? (float) $log->distance_from_store : null)
-            ->addColumn('geofence_radius', fn($log) => $log->store?->geofence_radius)
+            ->addColumn('geofence_radius', fn($log) => $log->store?->geofence_radius ?? $log->attendancePoint?->radius)
             ->addColumn('show_url', fn($log) => route('attendancemobile.show', self::hashId($log->id)))
             ->removeColumn('photo_path', 'device_id', 'latitude', 'longitude', 'employee', 'store', 'created_by', 'checked_by', 'hr_approved_by')
             ->filterColumn('employee_name', fn($q, $k) => $q->whereHas('employee', fn($e) => $e->where('employee_name', 'like', "%{$k}%")->orWhere('employee_pengenal', 'like', "%{$k}%")))
@@ -540,7 +541,7 @@ class AttendanceMobileController extends Controller
     {
         foreach (AttendanceLog::query()->select('id')->orderByDesc('logged_at')->cursor() as $row) {
             if (hash_equals(self::hashId($row->id), $hash)) {
-                return AttendanceLog::with(['employee', 'store', 'createdBy.employee', 'checkedBy.employee', 'hrApprovedBy.employee'])->find($row->id);
+                return AttendanceLog::with(['employee', 'store', 'attendancePoint', 'createdBy.employee', 'checkedBy.employee', 'hrApprovedBy.employee'])->find($row->id);
             }
         }
         return null;
@@ -582,7 +583,7 @@ class AttendanceMobileController extends Controller
             ->first();
         $pairUrl = $pair ? route('attendancemobile.show', self::hashId($pair->id)) : null;
 
-        $roster = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end')
+        $roster = Roster::with('shift:id,shift_name,start_time,end_time,is_split,break_start,break_end,rest_start,rest_end')
             ->where('employee_id', $log->employee_id)->whereDate('date', $log->work_date)->first();
 
         $history = Activity::with('causer.employee')

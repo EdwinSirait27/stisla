@@ -1367,6 +1367,7 @@
 
             @include('pages.BeritaAcara._dashboard')
             @include('pages.SkLetters._dashboard')
+            @include('pages.offering-letter._dashboard')
             @include('pages.contract._dashboard')
 
             @include('pages.dashboardHuman._personal')

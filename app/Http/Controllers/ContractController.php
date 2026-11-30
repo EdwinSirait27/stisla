@@ -412,9 +412,8 @@ class ContractController extends Controller
                 if ($expected && !$this->differencesFromSk($data, $expected)) {
                     $values = array_merge($values, [
                         'contract_status'      => !empty($data['end_date']) && Carbon::parse($data['end_date'])->lt(today()) ? 'Expired' : 'Active',
-                        'approver_1'           => $sk->approver_1, 'approver_1_at' => $sk->approver_1_at, 'approver_1_signature' => $sk->approver_1_signature,
-                        'approver_2'           => $sk->approver_2, 'approver_2_at' => $sk->approver_2_at, 'approver_2_signature' => $sk->approver_2_signature,
-                        'approver_3'           => $sk->approver_3, 'approver_3_at' => $sk->approver_3_at, 'approver_3_signature' => $sk->approver_3_signature,
+                        // Pengaju SK, approver pertama, dan approver terakhir (kontrak punya 3 kolom penanda tangan)
+                        ...$sk->contractApproverSlots(),
                         'approved_at'          => now(),
                     ]);
                 }

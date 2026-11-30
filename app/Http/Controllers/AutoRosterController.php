@@ -143,7 +143,7 @@ class AutoRosterController extends Controller
                 'store' => fn($q) => $q->wherePivot('is_primary', true),
             ])
                 ->select('id', 'employee_name', 'religion', 'status_employee')
-                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS))
+                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS)->where('employee_stores.is_primary', true))
                 ->whereNull('deleted_at')
                 ->whereIn('status', ['Active', 'On Leave', 'Pending'])
                 ->get();
@@ -340,7 +340,7 @@ class AutoRosterController extends Controller
         try {
             // ── Preview juga pakai pivot store + status yang benar ──
             $employeeCounts = Employee::query()
-                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS))
+                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS)->where('employee_stores.is_primary', true))
                 ->whereNull('deleted_at')
                 ->whereIn('status', ['Active', 'On Leave', 'Pending'])
                 ->select('religion', DB::raw('COUNT(*) as count'))
@@ -363,7 +363,7 @@ class AutoRosterController extends Controller
                 ->pluck('count', 'type');
 
             $employeeIds = Employee::query()
-                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS))
+                ->whereHas('store', fn($q) => $q->whereIn('stores_tables.id', self::TARGET_STORE_IDS)->where('employee_stores.is_primary', true))
                 ->whereNull('deleted_at')
                 ->whereIn('status', ['Active', 'On Leave', 'Pending'])
                 ->pluck('id')

@@ -165,6 +165,9 @@
     .pr .select2-container { width: 100% !important; }
     .pr .select2-container .select2-selection--single { display: flex; align-items: center; height: 40px; border: 1px solid var(--pr-field-edge); border-radius: var(--pr-radius-sm); font-family: var(--pr-font); font-size: var(--pr-text-md); }
     .pr .select2-container .select2-selection__arrow { height: 38px; }
+    /* Tombol hapus pilihan di kanan, sebelum panah (bukan menempel di kiri teks) */
+    .pr .select2-container .select2-selection--single .select2-selection__rendered { order: 1; flex: 1; min-width: 0; }
+    .pr .select2-container .select2-selection--single .select2-selection__clear { order: 2; position: static; margin: 0 30px 0 4px; height: auto; font-size: var(--pr-text-md); color: var(--pr-ink-2); }
     .pr .select2-container--focus .select2-selection { outline: 2px solid var(--pr-focus); outline-offset: 0; }
 
     /* Karyawan dalam SK */
@@ -212,6 +215,29 @@
     .sk-step strong { display: block; font-size: var(--pr-text-sm); }
     .sk-step span { display: block; font-size: var(--pr-text-xs); line-height: 1.45; color: var(--pr-ink-2); }
     .sk-step strong { line-height: 1.3; }
+    /* .sk-step span di atas menimpa display nomor; nomor tetap di tengah lingkaran */
+    .sk-step .sk-step-num { display: inline-flex; color: var(--pr-ink-2); font-size: var(--pr-text-xs); line-height: 1; }
+    .sk-step.is-done .sk-step-num { color: var(--pr-success); }
+    .sk-step.is-now .sk-step-num { color: var(--pr-warn); }
+    .sk-step q { display: block; margin-top: 2px; font-size: var(--pr-text-xs); color: var(--pr-ink); quotes: none; }
+    .sk-prev { margin: 0 var(--pr-space-lg) var(--pr-space-md); font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+    .sk-prev summary { cursor: pointer; font-weight: 700; color: var(--pr-ink); }
+    .sk-prev summary:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 2px; }
+    .sk-prev p { margin: var(--pr-space-xs) 0 2px; }
+
+    /* Approver berurutan di form (sama dengan berita acara / offering letter) */
+    .ba-order { margin: var(--pr-space-sm) 0 0; padding: 0; list-style: none; display: grid; gap: var(--pr-space-xs); }
+    .ba-order li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: var(--pr-space-sm); align-items: center; padding: var(--pr-space-xs) var(--pr-space-sm); border: 1px solid var(--pr-rule); border-radius: var(--pr-radius-sm); background: var(--pr-panel); }
+    .ba-num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--pr-pill); background: var(--pr-accent-soft); color: var(--pr-accent-deep); font-size: var(--pr-text-xs); font-weight: 800; }
+    .ba-who strong { display: block; font-size: var(--pr-text-sm); overflow-wrap: anywhere; }
+    .ba-who small { display: block; font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+    .ba-acts { display: flex; gap: 2px; }
+    .ba-icon { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: var(--pr-radius-sm); background: none; color: var(--pr-ink-2); cursor: pointer; }
+    .ba-icon:hover { border-color: var(--pr-rule); background: var(--pr-paper-2); color: var(--pr-ink); }
+    .ba-icon:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 1px; }
+    .ba-icon:disabled { opacity: .35; cursor: not-allowed; }
+    .sk-fields-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (max-width: 40rem) { .sk-fields-2 { grid-template-columns: minmax(0, 1fr); } }
     .sk-notice { margin: 0 0 var(--pr-space-lg); padding: var(--pr-space-sm) var(--pr-space-md); border-radius: var(--pr-radius); font-size: var(--pr-text-sm); line-height: 1.5; color: var(--pr-ink); }
     .sk-notice.is-warn { background: var(--pr-warn-soft); }
     .sk-notice.is-info { background: var(--pr-accent-soft); }

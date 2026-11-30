@@ -828,7 +828,7 @@
             box-shadow: inset 2px 0 0 var(--pr-accent-strong), inset -2px 0 0 var(--pr-accent-strong);
         }
 
-        .roster-table tbody td.day-cell:hover {
+        .roster-table tbody tr:not(.is-locked) td.day-cell:hover {
             background: var(--pr-accent-soft);
         }
 
@@ -1209,9 +1209,36 @@
             }
         }
 
+        /* Jam istirahat shift (informasi) di sel roster */
+        .r-rest {
+            display: block;
+            font-size: 10px;
+            line-height: 1.3;
+            opacity: .8;
+            white-space: nowrap;
+        }
+
         .emp-meta.is-warn {
             font-weight: 700;
             color: var(--pr-warn);
+        }
+
+        /* Karyawan multi-store: di store selain store utamanya hanya ditampilkan, tidak bisa diproses */
+        .emp-lock {
+            display: inline-flex;
+            align-items: center;
+            gap: var(--pr-space-2xs);
+            margin-top: 2px;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--pr-muted);
+        }
+        .roster-table tbody tr.is-locked td.day-cell {
+            cursor: not-allowed;
+            background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--pr-paper-2) 6px 7px);
+        }
+        .roster-table tbody tr.is-locked td.day-cell > span:not(.r-empty) {
+            opacity: .6;
         }
 
         /* ── Auto generate & import (gaya lama, warna dipetakan ke token) ── */
@@ -1535,7 +1562,7 @@
         // Ringkasan periode dari sel grid (tanpa query tambahan)
         $allCells = $employees->flatMap(fn($e) => array_values($e->cells));
         $typeCount = $allCells->countBy('cell_type');
-        $emptyByEmp = $employees->mapWithKeys(fn($e) => [$e->id => collect($e->cells)->where('cell_type', 'empty')->count()]);
+        $emptyByEmp = $employees->mapWithKeys(fn($e) => [$e->id => $e->roster_locked ? 0 : collect($e->cells)->where('cell_type', 'empty')->count()]);
         $todayStr = now()->toDateString();
         $todayCells = $employees->map(fn($e) => $e->cells[$todayStr] ?? null)->filter();
         $legendTypes = [
@@ -1738,9 +1765,12 @@
                             <tbody>
                                 @forelse($employees as $employee)
                                     @php $empty = $emptyByEmp[$employee->id] ?? 0; @endphp
-                                    <tr>
+                                    <tr class="{{ $employee->roster_locked ? 'is-locked' : '' }}">
                                         <th scope="row" class="col-emp">
                                             <span class="emp-name">{{ $employee->employee_name }}</span>
+                                            @if ($employee->roster_locked)
+                                                <span class="emp-lock" title="{{ $employee->roster_lock_note }}"><i class="fas fa-lock" aria-hidden="true"></i> {{ $employee->primary_store_name ? 'Diproses di ' . $employee->primary_store_name : 'Store utama belum diatur' }}</span>
+                                            @endif
                                             <span class="emp-meta">
                                                 {{ collect([$employee->position->first()?->name, $employee->department->first()?->department_name, !$storeId ? $employee->store->first()?->name : null])->filter()->implode(', ') ?: '-' }}
                                             </span>
@@ -1767,15 +1797,23 @@
                                                 data-notes="{{ $cell['notes'] }}"
                                                 data-cell-type="{{ $cell['cell_type'] }}"
                                                 data-is-today="{{ $cell['is_today'] ? '1' : '0' }}"
-                                                onclick="openCellModal(this)"
-                                                title="{{ $employee->employee_name }}, {{ $fmtD($cell['date_str']) }}{{ $cell['notes'] ? ', ' . $cell['notes'] : '' }}">
+                                                @if ($employee->roster_locked)
+                                                    data-locked="1"
+                                                    title="{{ $employee->employee_name }}, {{ $fmtD($cell['date_str']) }}. {{ $employee->roster_lock_note }}"
+                                                @else
+                                                    onclick="openCellModal(this)"
+                                                    title="{{ $employee->employee_name }}, {{ $fmtD($cell['date_str']) }}{{ $cell['notes'] ? ', ' . $cell['notes'] : '' }}"
+                                                @endif>
                                                 @if ($cell['badge_class'] === '')
-                                                    <span class="r-empty" aria-label="Belum diisi">+</span>
+                                                    <span class="r-empty" aria-label="Belum diisi">{{ $employee->roster_locked ? '' : '+' }}</span>
                                                 @else
                                                     <span class="{{ $cell['badge_class'] }}">
                                                         <span class="r-name">{{ $cell['badge_name'] }}</span>
                                                         @if ($cell['badge_time'])
                                                             <span class="r-time">{{ $cell['badge_time'] }}</span>
+                                                        @endif
+                                                        @if ($cell['badge_rest'] ?? '')
+                                                            <span class="r-rest">Istirahat {{ $cell['badge_rest'] }}</span>
                                                         @endif
                                                         @if ($cell['notes'])
                                                             <span class="r-notes">{{ $cell['notes'] }}</span>
@@ -2007,8 +2045,8 @@
                 <label class="f-label">Choose Employee</label>
                 <select id="bulkEmps" class="f-control mb-1" multiple style="height:100px">
                     @foreach ($employees as $emp)
-                        <option value="{{ $emp->id }}" data-status="{{ $emp->status_employee ?? '' }}">
-                            {{ $emp->employee_name }} – {{ $emp->store->first()?->name ?? '' }}
+                        <option value="{{ $emp->id }}" data-status="{{ $emp->status_employee ?? '' }}" @disabled($emp->roster_locked)>
+                            {{ $emp->employee_name }} – {{ $emp->primary_store_name ?? '' }}{{ $emp->roster_locked ? ' (diproses di store utamanya)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -2117,8 +2155,8 @@
                 <label class="f-label">Pilih Karyawan</label>
                 <select id="deleteEmps" class="f-control mb-1" multiple style="height:100px">
                     @foreach ($employees as $emp)
-                        <option value="{{ $emp->id }}">{{ $emp->employee_name }} –
-                            {{ $emp->store->first()?->name ?? '' }}
+                        <option value="{{ $emp->id }}" @disabled($emp->roster_locked)>{{ $emp->employee_name }} –
+                            {{ $emp->primary_store_name ?? '' }}{{ $emp->roster_locked ? ' (diproses di store utamanya)' : '' }}
                         </option>
                     @endforeach
                 </select>
@@ -2903,6 +2941,7 @@
             fd.append('date', document.getElementById('mDate').textContent);
             fd.append('day_type', dayType);
             fd.append('notes', document.getElementById('mNotes').value);
+            fd.append('store_id', CURRENT_STORE_ID);
             if (sickFile) fd.append('sick_attachment', sickFile);
 
             // PH Tukar: kirim id saldo kalau dipilih
@@ -2958,6 +2997,7 @@
                         'X-CSRF-TOKEN': CSRF
                     },
                     body: JSON.stringify({
+                        store_id: CURRENT_STORE_ID,
                         employee_id: document.getElementById('mEmpId').value,
                         date: document.getElementById('mDate').textContent,
                     }),
@@ -3055,6 +3095,7 @@
                         'X-CSRF-TOKEN': CSRF
                     },
                     body: JSON.stringify({
+                        store_id: CURRENT_STORE_ID,
                         employee_ids: selected,
                         shift_id: document.getElementById('bulkShift').value || null,
                         start_date: document.getElementById('bulkStart').value,
@@ -3279,6 +3320,7 @@
                         'X-CSRF-TOKEN': CSRF
                     },
                     body: JSON.stringify({
+                        store_id: CURRENT_STORE_ID,
                         employee_ids: selected,
                         start_date: document.getElementById('deleteStart').value,
                         end_date: document.getElementById('deleteEnd').value,

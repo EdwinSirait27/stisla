@@ -25,9 +25,17 @@ trait VerifiesMobileAttendance
      *
      * Hasil: ['store_id','store_name','distance','within','offsite','note'] atau ['error','code'].
      */
+    /** Mode khusus absen lembur: boleh dari mana saja, di luar store dicatat untuk HR. */
+    public const LOCATION_ANYWHERE = 'anywhere';
+
     private function resolveLocation(Employee $employee, float $lat, float $lng, ?string $type = null): array
     {
         $type = $type ?? ($employee->attendance_type ?: Employee::ATTENDANCE_STORE_BOUND);
+
+        // location_flexible: hanya di radius titik absen dari Attendance Mobile Setting (store tidak dihitung)
+        if ($type === Employee::ATTENDANCE_LOCATION_FLEXIBLE) {
+            return $this->resolveAttendancePoint($employee, $lat, $lng);
+        }
 
         $stores = $type === Employee::ATTENDANCE_STORE_BOUND
             ? $employee->store()->wherePivot('is_primary', true)->get()
@@ -41,7 +49,7 @@ trait VerifiesMobileAttendance
             ->first();
         $within = $nearest && $nearest['distance'] <= $nearest['store']->geofence_radius;
 
-        if ($type === Employee::ATTENDANCE_LOCATION_FLEXIBLE) {
+        if ($type === self::LOCATION_ANYWHERE) {
             $note = null;
             if (!$within) {
                 $note = $nearest
@@ -73,6 +81,45 @@ trait VerifiesMobileAttendance
         return [
             'store_id'   => $nearest['store']->id,
             'store_name' => $nearest['store']->name,
+            'distance'   => $nearest['distance'],
+            'within'     => true,
+            'offsite'    => false,
+            'note'       => null,
+        ];
+    }
+
+    /** Titik absen aktif milik karyawan (Attendance Mobile Setting). */
+    private function attendancePointsFor(Employee $employee)
+    {
+        return \App\Models\AttendancePoint::where('is_active', true)
+            ->whereHas('employees', fn($q) => $q->where('employees_tables.id', $employee->id))
+            ->orderBy('name')->get();
+    }
+
+    private function resolveAttendancePoint(Employee $employee, float $lat, float $lng): array
+    {
+        $points = $this->attendancePointsFor($employee);
+        if ($points->isEmpty()) {
+            return ['error' => 'Titik absen Anda belum diatur. Minta HR menambahkan Anda di Attendance Mobile Setting.', 'code' => 'NO_ATTENDANCE_POINT'];
+        }
+
+        $nearest = $points
+            ->map(fn($p) => ['point' => $p, 'distance' => $this->calculateDistance($lat, $lng, $p->latitude, $p->longitude)])
+            ->sortBy(fn($c) => [$c['distance'] > $c['point']->radius ? 1 : 0, $c['distance']])
+            ->first();
+
+        if ($nearest['distance'] > $nearest['point']->radius) {
+            return [
+                'error' => 'Absen ditolak: Anda berada ' . number_format($nearest['distance'], 0, ',', '.') . 'm dari titik absen terdekat ('
+                    . $nearest['point']->name . "), di luar radius yang diizinkan ({$nearest['point']->radius}m)",
+                'code'  => 'OUTSIDE_GEOFENCE',
+            ];
+        }
+
+        return [
+            'store_id'   => null,
+            'point_id'   => $nearest['point']->id,
+            'store_name' => $nearest['point']->name,
             'distance'   => $nearest['distance'],
             'within'     => true,
             'offsite'    => false,

@@ -9,7 +9,6 @@
 @php
     /** @var \App\Models\User|null $sbUser */
     $sbUser = auth()->user();
-
     // Tujuan: string = url(path), ['route', 'nama.route'] = route(nama)
     // [label, tujuan, permission (salah satu cukup; [] = semua user login)]
     $sbSections = [
@@ -37,19 +36,22 @@
             ['Training', 'fa-graduation-cap', [
                 ['Employee', 'employee-training', ['ManageEmployeeTraining']],
             ]],
-            ['Contracts', 'fa-file-contract', [
-                ['Employees Contracts', 'contract', ['ManageContracts']],
-            ]],
+            // ['Contracts', 'fa-file-contract', [
+            //     ['Employees Contracts', 'contract', ['ManageContracts']],
+            // ]],
             ['Documents', 'fa-folder-open', [
-                ['Berita Acara', ['route', 'beritaacara.index'], ['CreateBeritaAcara']],
+                ['Berita Acara', ['route', 'beritaacara.index'], ['CreateBeritaAcara', 'ManageBeritaAcara']],
+                ['Offering Letters', ['route', 'offeringletter.index'], ['ManageOfferingLetter', 'ViewOfferingLetter', 'ApprovalOfferingLetter']],
+                     ['SK Type', 'Sktype', ['ManageSktypes']],
+                ['SK Letters', 'SkLetters', ['ManageSktypes', 'ManageSkLetters']],
+                ['Employees Contracts', 'contract', ['ManageContracts']],
                 ['Documents', 'document', ['ManageDocument']],
                 ['Document Types', ['route', 'documenttype.index'], ['ManageDocumentType']],
                 ['Document Settings', ['route', 'documentconfig.index'], ['ManageDocumentType']],
             ]],
-            ['SK', 'fa-file-signature', [
-                ['SK Type', 'Sktype', ['ManageSktypes']],
-                ['SK Letters', 'SkLetters', ['ManageSktypes', 'ManageSkLetters']],
-            ]],
+            // ['SK', 'fa-file-signature', [
+           
+            // ]],
         ],
         'Time & attendance' => [
             ['Attendance', 'fa-fingerprint', [
@@ -60,6 +62,7 @@
             ['Attendance Mobile', 'fa-mobile-screen', [
                 ['Attendance Data', 'AttendanceMobile', ['ManageAttendanceMobile', 'ViewAttendanceMobile', 'ManageAttendanceMobileSPVManager']],
                 ['Overtime Attendance', ['route', 'pages.OvertimeAttendanceMobile'], ['ManageOvertimeAttendanceMobile', 'ViewOvertimeAttendanceMobile', 'ManageOvertimeAttendanceMobileSPVManager']],
+                ['Attendance Mobile Setting', ['route', 'attendancepoint.index'], ['ManageAttendanceMobileSetting']],
             ]],
             ['TOIL', 'fa-business-time', [
                 ['Balance', ['route', 'toil.balance'], ['toil']],
@@ -108,7 +111,6 @@
             ]],
         ],
     ];
-
     $sbAllowed = function (array $perms) use ($sbUser) {
         if (!$sbUser) return false;
         if (!$perms) return true;
@@ -117,7 +119,6 @@
         }
         return false;
     };
-
     // Angka penanda menu Berita Acara: menunggu persetujuan saya + ajuan saya yang perlu revisi
     $sbBadges = [];
     if ($sbUser?->employee_id) {
@@ -128,7 +129,6 @@
             // tabel belum dimigrasi
         }
     }
-
     $sbPath = '/' . ltrim(request()->path(), '/');
     $sbMenu = [];
     $sbOpened = false; // hanya satu grup yang terbuka, walau satu URL ada di dua grup
