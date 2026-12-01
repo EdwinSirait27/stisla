@@ -20,6 +20,8 @@ class PHImport implements ToModel, WithHeadingRow, WithValidation, SkipsOnFailur
 
     /** Tanggal yang benar-benar baru, untuk disinkronkan ke roster setelah import. */
     public array $importedDates = [];
+    /** Kunci "Y-m-d|Tipe" baris yang ditambahkan (untuk notifikasi libur nasional). */
+    public array $importedKeys = [];
 
     private function parseDate(mixed $value): ?string
     {
@@ -46,6 +48,7 @@ class PHImport implements ToModel, WithHeadingRow, WithValidation, SkipsOnFailur
         }
 
         $this->importedDates[] = $date;
+        $this->importedKeys[] = "{$date}|{$type}";
 
         return new Ph([
             'type'   => $type,

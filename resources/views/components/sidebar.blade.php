@@ -63,6 +63,7 @@
                 ['Attendance Data', 'AttendanceMobile', ['ManageAttendanceMobile', 'ViewAttendanceMobile', 'ManageAttendanceMobileSPVManager']],
                 ['Overtime Attendance', ['route', 'pages.OvertimeAttendanceMobile'], ['ManageOvertimeAttendanceMobile', 'ViewOvertimeAttendanceMobile', 'ManageOvertimeAttendanceMobileSPVManager']],
                 ['Attendance Mobile Setting', ['route', 'attendancepoint.index'], ['ManageAttendanceMobileSetting']],
+                ['Mobile App Setting', ['route', 'mobileappsetting.index'], ['ManageMobileAppSetting']],
             ]],
             ['TOIL', 'fa-business-time', [
                 ['Balance', ['route', 'toil.balance'], ['toil']],

@@ -23,6 +23,12 @@ class DocumentContent extends Model
         });
     }
 
+    /** Uraian siap tampil (HTML bersih). Isi lama berupa teks biasa diubah jadi paragraf. */
+    public function bodyHtml(): string
+    {
+        return \App\Support\RichText::toHtml($this->body);
+    }
+
     public function document()
     {
         return $this->belongsTo(Documents::class, 'document_id', 'id');

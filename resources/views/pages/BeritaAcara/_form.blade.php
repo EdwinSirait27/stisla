@@ -76,9 +76,11 @@
                     </div>
                     <div class="emp-field dt-wide">
                         <label for="body">Uraian {!! $req !!}</label>
-                        <textarea id="body" name="body" maxlength="20000" required class="ba-textarea @error('body') is-invalid @enderror"
-                            placeholder="Tuliskan kronologi atau isi berita acara: apa yang terjadi, siapa yang terlibat, barang apa, dan kesimpulannya.">{{ old('body', $content?->body) }}</textarea>
-                        <span class="emp-help"><span id="body-count">0</span> dari 20.000 karakter. Baris baru dipertahankan di dokumen.</span>
+                        {{-- TinyMCE (public/js/tinymce). Isi lama berupa teks biasa diubah jadi paragraf; HTML dibersihkan lagi di server (App\Support\RichText). --}}
+                        <textarea id="body" name="body" class="ba-textarea @error('body') is-invalid @enderror" aria-describedby="body-help"
+                            placeholder="Tuliskan kronologi atau isi berita acara: apa yang terjadi, siapa yang terlibat, barang apa, dan kesimpulannya.">{{ old('body', $content ? $content->bodyHtml() : '') }}</textarea>
+                        @error('body')<span class="emp-error">{{ $message }}</span>@enderror
+                        <span class="emp-help" id="body-help"><span id="body-count">0</span> dari 20.000 karakter. Format (tebal, daftar, tabel, rata teks) ikut tampil di dokumen.</span>
                     </div>
                     <div class="emp-field dt-wide">
                         <label for="attachments">Lampiran</label>
@@ -220,6 +222,7 @@
 @push('scripts')
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="{{ asset('js/tinymce/tinymce.min.js') }}"></script>
     <script>
         // Setelah ready: inisialisasi global Stisla ($(".select2").select2()) sudah jalan, jadi wadah select2 kita tidak ikut dibungkus ulang
         $(function() {
@@ -374,8 +377,46 @@
             }
 
 
+            // Uraian: TinyMCE. Hitungan karakter dari teksnya saja (sama dengan batas di server).
             const body = document.getElementById('body'), count = document.getElementById('body-count');
-            const updateCount = () => { count.textContent = body.value.length.toLocaleString('id-ID'); };
+            const BODY_MAX = 20000;
+            const bodyText = () => {
+                const ed = window.tinymce && tinymce.get('body');
+                return (ed ? ed.getContent({ format: 'text' }) : body.value.replace(/<[^>]*>/g, '')).replace(/\u00a0/g, ' ').trim();
+            };
+            const updateCount = () => {
+                const n = bodyText().length;
+                count.textContent = n.toLocaleString('id-ID');
+                count.parentElement.classList.toggle('emp-error', n > BODY_MAX);
+            };
+            if (window.tinymce) {
+                tinymce.init({
+                    selector: '#body',
+                    license_key: 'gpl',
+                    menubar: false,
+                    branding: false,
+                    promotion: false,
+                    height: 380,
+                    plugins: 'lists link table autoresize',
+                    toolbar: 'undo redo | bold italic underline | alignleft aligncenter alignright alignjustify | bullist numlist | table link | removeformat',
+                    // Sama dengan yang diizinkan server (App\Support\RichText): tanpa gambar, warna, atau font lain
+                    valid_elements: 'p[style],br,strong/b,em/i,u,s,sub,sup,blockquote,h3,h4,ul,ol[start],li,a[href|title|target],table[style|border|cellpadding|cellspacing],thead,tbody,tfoot,tr,th[style|colspan|rowspan],td[style|colspan|rowspan]',
+                    valid_styles: { '*': 'text-align,width,border-collapse' },
+                    paste_data_images: false,
+                    link_default_target: '_blank',
+                    table_default_styles: { width: '100%', 'border-collapse': 'collapse' },
+                    table_default_attributes: { border: '1' },
+                    autoresize_bottom_margin: 16,
+                    min_height: 300,
+                    max_height: 700,
+                    placeholder: body.getAttribute('placeholder'),
+                    content_style: 'body { font-family: Nunito, Arial, sans-serif; font-size: 15px; line-height: 1.6; } table { border-collapse: collapse; } td, th { border: 1px solid #c9ccd6; padding: 4px 6px; }',
+                    setup: ed => {
+                        ed.on('init input change keyup undo redo SetContent', updateCount);
+                        ed.on('change', () => ed.save());
+                    },
+                });
+            }
             body.addEventListener('input', updateCount); updateCount();
 
             document.getElementById('ba-submit').addEventListener('click', function(e) {
@@ -383,7 +424,10 @@
                 const type = document.getElementById('document_type_id');
                 if (type && !type.value) { type.focus(); return Swal.fire({ icon: 'error', title: 'Pilih jenis berita acara' }); }
                 if (!document.getElementById('subject').value.trim()) { document.getElementById('subject').focus(); return Swal.fire({ icon: 'error', title: 'Perihal belum diisi' }); }
-                if (!body.value.trim()) { body.focus(); return Swal.fire({ icon: 'error', title: 'Uraian belum diisi' }); }
+                if (window.tinymce) tinymce.triggerSave(); // salin isi editor ke textarea sebelum dikirim
+                const focusBody = () => (window.tinymce && tinymce.get('body') ? tinymce.get('body').focus() : body.focus());
+                if (!bodyText()) { focusBody(); return Swal.fire({ icon: 'error', title: 'Uraian belum diisi' }); }
+                if (bodyText().length > BODY_MAX) { focusBody(); return Swal.fire({ icon: 'error', title: 'Uraian terlalu panjang', text: 'Maksimal 20.000 karakter.' }); }
                 if (attFiles.some(f => f.size > ATT_MAX_BYTES)) { attInput.focus(); return Swal.fire({ icon: 'error', title: 'Ada lampiran lebih dari 5 MB', text: 'Hapus atau ganti file yang ditandai merah.' }); }
                 if (!state.approvers.length) { $('#approver-select').select2('open'); return Swal.fire({ icon: 'error', title: 'Pilih minimal satu approver' }); }
                 const chain = state.approvers.map((id, i) => `${i + 1}. ${esc(byId[id].name)}${locked(i) ? ' (atasan Anda)' : ''}`).join('<br>');

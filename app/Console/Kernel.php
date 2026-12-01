@@ -20,9 +20,11 @@ class Kernel extends ConsoleKernel
     protected function schedule(Schedule $schedule)
     {
         // $schedule->command('inspire')->hourly();
-        // Catatan sesi web yang sudah habis, dan token aplikasi mobile yang sudah kedaluwarsa (lebih dari 24 jam)
+        // Catatan sesi web yang sudah habis, dan token aplikasi mobile yang sudah kedaluwarsa
         $schedule->command('sessions:cleanup')->hourly();
         $schedule->command('sanctum:prune-expired --hours=24')->dailyAt('03:15');
+        // Token mobile yang tidak dipakai 30 hari dihapus, push token-nya dimatikan
+        $schedule->command('mobile:prune-tokens')->hourly()->withoutOverlapping();
         $schedule->command('payrolls:delete-old')->daily();
         $schedule->command('leave:anniversary')->dailyAt('23:10');
         $schedule->command('reminder:probation')->dailyAt('08:00');

@@ -19,7 +19,9 @@
                  'KESEBELAS', 'KEDUA BELAS', 'KETIGA BELAS', 'KEEMPAT BELAS', 'KELIMA BELAS'];
     $ordinal = fn($i) => $ordinals[$i] ?? 'KE-' . ($i + 1);
     $letters = range('a', 'z');
-    $menetapkan = trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li)\s*/?>#i', "\n", (string) $sk->menetapkan_text)), ENT_QUOTES));
+    // Isi SK dari TinyMCE: HTML yang sudah dibersihkan (App\Support\RichText); isi lama berupa teks biasa jadi paragraf
+    $rich = fn($v) => \App\Support\RichText::toHtml($v);
+    $menetapkan = \App\Support\RichText::plain($sk->menetapkan_text) !== '' ? $rich($sk->menetapkan_text) : '';
     $name = fn($map, $id) => $id ? ($names[$map][$id] ?? '-') : '-';
     // Salinan per karyawan; SK tanpa karyawan tetap dicetak satu kali
     $copies = $sk->employees->isNotEmpty() ? $sk->employees->sortBy('employee_name')->values() : collect([null]);
@@ -80,6 +82,13 @@
         .items { width: 100%; border-collapse: collapse; }
         .items td { vertical-align: top; padding: 0 0 3px 0; text-align: justify; }
         .items td.n { width: 20px; text-align: left; }
+
+        /* Isi berformat dari editor (paragraf, daftar, tebal/miring) di dalam sel */
+        .rich p { margin: 0 0 3px; }
+        .rich p:last-child, .rich ul:last-child, .rich ol:last-child { margin-bottom: 0; }
+        .rich ul, .rich ol { margin: 0 0 3px 0; padding-left: 16px; }
+        .rich li { margin: 0 0 1px; }
+        .rich a { color: #111; text-decoration: underline; }
 
         .decide { text-align: center; font-weight: bold; letter-spacing: 3px; margin: 14px 0 2px; }
 
@@ -181,17 +190,17 @@
 
             @if ($sk->menimbang->isNotEmpty())
                 <table class="part"><tr><td class="lbl">Menimbang</td><td class="sep">:</td><td>
-                    <table class="items">@foreach ($sk->menimbang as $i => $it)<tr><td class="n">{{ $letters[$i] ?? $i + 1 }}.</td><td>{{ $it->content_menimbang }}</td></tr>@endforeach</table>
+                    <table class="items">@foreach ($sk->menimbang as $i => $it)<tr><td class="n">{{ $letters[$i] ?? $i + 1 }}.</td><td class="rich">{!! $rich($it->content_menimbang) !!}</td></tr>@endforeach</table>
                 </td></tr></table>
             @endif
             @if ($sk->mengingat->isNotEmpty())
                 <table class="part"><tr><td class="lbl">Mengingat</td><td class="sep">:</td><td>
-                    <table class="items">@foreach ($sk->mengingat as $i => $it)<tr><td class="n">{{ $i + 1 }}.</td><td>{{ $it->content_mengingat }}</td></tr>@endforeach</table>
+                    <table class="items">@foreach ($sk->mengingat as $i => $it)<tr><td class="n">{{ $i + 1 }}.</td><td class="rich">{!! $rich($it->content_mengingat) !!}</td></tr>@endforeach</table>
                 </td></tr></table>
             @endif
 
             <div class="decide">MEMUTUSKAN</div>
-            <table class="part" style="margin-top:4px"><tr><td class="lbl">Menetapkan</td><td class="sep">:</td><td>{!! $menetapkan !== '' ? nl2br(e($menetapkan)) : e(mb_strtoupper($sk->title ?: ($type?->sk_name ?? ''))) !!}</td></tr></table>
+            <table class="part" style="margin-top:4px"><tr><td class="lbl">Menetapkan</td><td class="sep">:</td><td class="rich">{!! $menetapkan !== '' ? $menetapkan : e(mb_strtoupper($sk->title ?: ($type?->sk_name ?? ''))) !!}</td></tr></table>
 
             @if ($employee)
                 <table class="part"><tr><td class="lbl">{{ $ordinal($n++) }}</td><td class="sep">:</td><td>
@@ -227,7 +236,7 @@
             @endif
 
             @foreach ($sk->keputusan as $it)
-                <table class="part"><tr><td class="lbl">{{ $ordinal($n++) }}</td><td class="sep">:</td><td style="text-align:justify">{{ $it->content_keputusan }}</td></tr></table>
+                <table class="part"><tr><td class="lbl">{{ $ordinal($n++) }}</td><td class="sep">:</td><td class="rich" style="text-align:justify">{!! $rich($it->content_keputusan) !!}</td></tr></table>
             @endforeach
 
             {{-- Tempat/tanggal penetapan dan tanda tangan selalu satu blok (tidak terpisah halaman) --}}

@@ -218,7 +218,9 @@ class AuthController extends Controller
                 'employee_pengenal' => $employee->employee_pengenal,
                 'status_employee' => $employee->status_employee,
                 'status' => $employee->status,
-                'join_date' => $employee->join_date,
+                // Pakai nilai asli kolom: accessor Employee::join_date memformat 'y-m-d' (tahun 2 digit),
+                // yang di HP terbaca sebagai 19xx. Kolom kosong tetap null, bukan tanggal hari ini.
+                'join_date' => ($raw = $employee->getRawOriginal('join_date')) ? substr((string) $raw, 0, 10) : null,
                 'telp_number' => $employee->telp_number,
                 'email' => $employee->email,
                 'photo_url' => $photoUrl,

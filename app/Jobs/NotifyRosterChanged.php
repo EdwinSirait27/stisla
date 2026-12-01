@@ -38,10 +38,26 @@ class NotifyRosterChanged implements ShouldQueue
         return "push:roster:{$employeeId}";
     }
 
+    private static int $muted = 0;
+
+    /**
+     * Jalankan $fn tanpa notifikasi roster. Dipakai sinkron libur nasional: perubahan roster karena PH
+     * sudah diberitahukan lewat notifikasi libur nasional (PublicHolidayNotifier), jadi tidak dobel.
+     */
+    public static function quietly(callable $fn): mixed
+    {
+        self::$muted++;
+        try {
+            return $fn();
+        } finally {
+            self::$muted--;
+        }
+    }
+
     /** Catat tanggal roster yang berubah; tidak pernah menggagalkan penyimpanan roster. */
     public static function remember(?string $employeeId, $date): void
     {
-        if (!$employeeId || !$date) return;
+        if (!$employeeId || !$date || self::$muted > 0) return;
 
         try {
             $day = Carbon::parse($date)->startOfDay();

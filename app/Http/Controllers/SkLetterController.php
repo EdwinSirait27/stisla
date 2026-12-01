@@ -14,6 +14,7 @@ use App\Models\SkLetterApproval;
 use App\Models\Sktype;
 use App\Models\Stores;
 use App\Services\SkLetterService;
+use App\Support\RichText;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
@@ -218,7 +219,7 @@ class SkLetterController extends Controller
     {
         $this->normalizeMoney($request);
 
-        return $request->validate([
+        $data = $request->validate([
             'sk_type_id'      => 'required|exists:sk_type,id',
             'title'           => 'required|string|max:255',
             'company_id'      => 'required|exists:company_tables,id',
@@ -227,7 +228,8 @@ class SkLetterController extends Controller
             'effective_date'  => 'required|date',
             'inactive_date'   => 'nullable|date|after:effective_date',
             'location'        => 'nullable|string|max:255',
-            'menetapkan_text' => 'nullable|string|max:5000',
+            // Isi SK dari TinyMCE berupa HTML: batas di sini untuk ukuran HTML, batas teks dicek di richText()
+            'menetapkan_text' => 'nullable|string|max:50000',
             'notes'           => 'nullable|string|max:2000',
 
             'employees'                        => 'required|array|min:1|max:100',
@@ -244,11 +246,11 @@ class SkLetterController extends Controller
             'employees.*.notes'                => 'nullable|string|max:1000',
 
             'menimbang'   => 'nullable|array|max:30',
-            'menimbang.*' => 'nullable|string|max:1000',
+            'menimbang.*' => 'nullable|string|max:20000',
             'mengingat'   => 'nullable|array|max:30',
-            'mengingat.*' => 'nullable|string|max:1000',
+            'mengingat.*' => 'nullable|string|max:20000',
             'keputusan'   => 'nullable|array|max:30',
-            'keputusan.*' => 'nullable|string|max:2000',
+            'keputusan.*' => 'nullable|string|max:40000',
         ], [
             'employees.required'               => 'Tambahkan minimal satu karyawan.',
             'employees.*.employee_id.distinct' => 'Karyawan yang sama dipilih lebih dari sekali.',
@@ -259,7 +261,50 @@ class SkLetterController extends Controller
             'inactive_date.after'              => 'Tanggal berakhir harus setelah tanggal berlaku.',
             'title.required'                   => 'Judul SK wajib diisi.',
             'effective_date.required'          => 'Tanggal berlaku wajib diisi.',
+            'menetapkan_text.max'              => 'Isi menetapkan terlalu panjang.',
+            'menimbang.*.max'                  => 'Menimbang nomor :position terlalu panjang.',
+            'mengingat.*.max'                  => 'Mengingat nomor :position terlalu panjang.',
+            'keputusan.*.max'                  => 'Keputusan nomor :position terlalu panjang.',
         ]);
+
+        return $this->richText($data);
+    }
+
+    /** Batas jumlah karakter teks (tanpa tag) per isian SK. */
+    private const TEXT_LIMITS = ['menetapkan_text' => 5000, 'menimbang' => 1000, 'mengingat' => 1000, 'keputusan' => 2000];
+
+    /**
+     * Menimbang, mengingat, menetapkan, dan keputusan diisi lewat TinyMCE. HTML dibersihkan (App\Support\RichText)
+     * sebelum disimpan, baris yang isinya kosong (mis. hanya <p>&nbsp;</p>) dibuang, lalu panjang teksnya dicek.
+     */
+    private function richText(array $data): array
+    {
+        $labels = ['menetapkan_text' => 'Menetapkan', 'menimbang' => 'Menimbang', 'mengingat' => 'Mengingat', 'keputusan' => 'Keputusan'];
+        $errors = [];
+
+        $html = RichText::sanitize($data['menetapkan_text'] ?? null);
+        $data['menetapkan_text'] = RichText::plain($html) === '' ? null : $html;
+        if (mb_strlen(RichText::plain($html)) > self::TEXT_LIMITS['menetapkan_text']) {
+            $errors['menetapkan_text'] = 'Menetapkan maksimal ' . number_format(self::TEXT_LIMITS['menetapkan_text'], 0, ',', '.') . ' karakter.';
+        }
+
+        foreach (['menimbang', 'mengingat', 'keputusan'] as $key) {
+            $items = [];
+            foreach ((array) ($data[$key] ?? []) as $i => $value) {
+                $html = RichText::sanitize($value);
+                $text = RichText::plain($html);
+                if ($text === '') continue;
+                if (mb_strlen($text) > self::TEXT_LIMITS[$key]) {
+                    $errors["{$key}." . count($items)] = "{$labels[$key]} nomor " . (count($items) + 1) . ' maksimal '
+                        . number_format(self::TEXT_LIMITS[$key], 0, ',', '.') . ' karakter.';
+                }
+                $items[] = $html;
+            }
+            $data[$key] = $items;
+        }
+
+        if ($errors) throw ValidationException::withMessages($errors);
+        return $data;
     }
 
     public function store(Request $request): RedirectResponse

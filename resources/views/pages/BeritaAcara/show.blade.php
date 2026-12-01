@@ -98,7 +98,8 @@
                                 <div><dt>Waktu kejadian</dt><dd>{{ $c?->event_at ? $dt($c->event_at) : '-' }}</dd></div>
                                 <div><dt>Tempat</dt><dd>{{ $c?->location ?: '-' }}</dd></div>
                             </dl>
-                            <p class="ba-body">{{ $c?->body }}</p>
+                            {{-- HTML sudah dibersihkan (App\Support\RichText); isi lama teks biasa jadi paragraf --}}
+                            <div class="ba-body ba-rich">{!! $c?->bodyHtml() !!}</div>
                         </div>
                         @if ($doc->attachments->isNotEmpty())
                             <div class="pr-panel-head" style="border-top:1px solid var(--pr-rule)"><div><h2 class="pr-panel-title">Lampiran</h2></div></div>

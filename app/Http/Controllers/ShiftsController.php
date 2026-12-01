@@ -120,11 +120,22 @@ class ShiftsController extends Controller
 
         $data = $this->validated($request, $shift);
 
+        $before = \App\Jobs\NotifyShiftChanged::hours($shift);
         $shift->update($data);
+
+        // Jam kerja berubah: karyawan yang terjadwal mulai hari ini diberi tahu lewat aplikasi (NotifyShiftChanged)
+        $notice = '';
+        if ($before !== \App\Jobs\NotifyShiftChanged::hours($shift)) {
+            $people = count(\App\Jobs\NotifyShiftChanged::affected($shift->id));
+            if ($people > 0) {
+                $notice = " {$people} karyawan yang terjadwal memakai shift ini mulai hari ini akan mendapat notifikasi di aplikasi dalam "
+                    . \App\Jobs\NotifyShiftChanged::DELAY_MINUTES . ' menit.';
+            }
+        }
 
         return response()->json([
             'success' => true,
-            'message' => "Shift {$shift->shift_name} disimpan." . ($used['roster'] > 0 ? " Jam baru berlaku untuk {$used['roster']} jadwal roster yang memakai shift ini." : ''),
+            'message' => "Shift {$shift->shift_name} disimpan." . ($used['roster'] > 0 ? " Jam baru berlaku untuk {$used['roster']} jadwal roster yang memakai shift ini." : '') . $notice,
         ]);
     }
 

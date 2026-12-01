@@ -311,6 +311,17 @@
     .ba-facts dt { font-size: var(--pr-text-xs); font-weight: 700; color: var(--pr-ink-2); }
     .ba-facts dd { margin: 2px 0 0; font-size: var(--pr-text-sm); color: var(--pr-ink); overflow-wrap: anywhere; }
     .ba-body { margin: 0; font-size: var(--pr-text-md); line-height: 1.65; color: var(--pr-ink); white-space: pre-wrap; overflow-wrap: anywhere; max-width: 75ch; }
+    /* Uraian dari TinyMCE: HTML, jadi spasi tidak dipertahankan apa adanya */
+    .ba-body.ba-rich { white-space: normal; }
+    .ba-rich > :first-child { margin-top: 0; }
+    .ba-rich > :last-child { margin-bottom: 0; }
+    .ba-rich p { margin: 0 0 var(--pr-space-sm); }
+    .ba-rich ul, .ba-rich ol { margin: 0 0 var(--pr-space-sm); padding-left: 1.4em; }
+    .ba-rich h3, .ba-rich h4 { margin: var(--pr-space-md) 0 var(--pr-space-xs); font-size: var(--pr-text-md); font-weight: 700; }
+    .ba-rich blockquote { margin: 0 0 var(--pr-space-sm); padding-left: var(--pr-space-sm); border-left: 3px solid var(--pr-rule); color: var(--pr-ink-2); }
+    .ba-rich table { width: 100%; margin: 0 0 var(--pr-space-sm); border-collapse: collapse; font-size: var(--pr-text-sm); }
+    .ba-rich th, .ba-rich td { padding: 4px 8px; border: 1px solid var(--pr-rule); vertical-align: top; text-align: left; }
+    .ba-rich a { color: var(--pr-accent-strong); text-decoration: underline; }
     .ba-steps { margin: 0; padding: var(--pr-space-sm) var(--pr-space-lg) var(--pr-space-md); list-style: none; display: grid; gap: 0; }
     .ba-step { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: var(--pr-space-sm); position: relative; padding-bottom: var(--pr-space-md); }
     .ba-step:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 30px; bottom: 0; width: 2px; background: var(--pr-rule); }

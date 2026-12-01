@@ -46,7 +46,12 @@ return [
     |
     */
 
-    'expiration' => 10080,
+    // Token aplikasi mobile tidak habis berdasarkan tanggal login. Token ditolak kalau tidak dipakai
+    // selama idle_days hari (last_used_at, diperbarui setiap request), lihat AuthServiceProvider
+    // dan command mobile:prune-tokens. Selama aplikasi dipakai, sesi otomatis diperpanjang.
+    'expiration' => null,
+
+    'idle_days' => (int) env('MOBILE_TOKEN_IDLE_DAYS', 30),
 
     /*
     |--------------------------------------------------------------------------

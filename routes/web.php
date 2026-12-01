@@ -66,6 +66,7 @@ use App\Http\Controllers\AutoRosterOtherStoreController;
 use App\Http\Controllers\ToilController;
 use App\Http\Controllers\ToilLeaveRequestsController;
 use App\Http\Controllers\ToilSettingController;
+use App\Http\Controllers\MobileAppSettingController;
 use App\Http\Controllers\AssetCategoriesController;
 use App\Http\Controllers\OvertimesubmissionsController;
 use App\Http\Controllers\SkLetterController;
@@ -1135,6 +1136,14 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
     // ════════════════════════════════════════════════════════════════
     //   ROSTER & RELATED (di luar grup auth+role utama)
     // ════════════════════════════════════════════════════════════════
+
+    // ── Mobile App Setting: kunci aplikasi mobile (sidik jari / PIN) dan karyawan yang dikecualikan ──
+    Route::middleware(['auth', 'permission:ManageMobileAppSetting'])->prefix('mobile-app-setting')->name('mobileappsetting.')->group(function () {
+        Route::get('/', [MobileAppSettingController::class, 'index'])->name('index');
+        Route::put('/', [MobileAppSettingController::class, 'update'])->name('update');
+        Route::post('/exemptions', [MobileAppSettingController::class, 'storeExemptions'])->name('exemptions.store');
+        Route::delete('/exemptions/{id}', [MobileAppSettingController::class, 'destroyExemption'])->name('exemptions.destroy')->whereUuid('id');
+    });
 
     // ── Pengaturan TOIL: masa berlaku saldo, jam per hari libur TOIL, batas jam lembur ──
     Route::middleware(['auth', 'permission:ManageToilSetting'])->prefix('toil-setting')->name('toilsetting.')->group(function () {

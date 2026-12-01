@@ -198,6 +198,8 @@ class PushNotifier
         return match (true) {
             str_starts_with($type, 'attendance_') => 'attendance',
             str_starts_with($type, 'overtime_')   => 'overtime',
+            str_starts_with($type, 'roster_')     => 'roster', // mis. roster_shift_changed
+            str_starts_with($type, 'holiday_')    => 'holiday', // libur nasional → layar Hari Libur
             default                               => $type, // roster, announcement, ...
         };
     }

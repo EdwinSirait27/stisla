@@ -8,6 +8,8 @@ use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
 use App\Rules\NoXSSInput;
 use App\Services\PublicHolidayRosterSync;
+use App\Services\PublicHolidayNotifier;
+use App\Jobs\NotifyRosterChanged;
 use Illuminate\Validation\Rule;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -101,11 +103,14 @@ public function getPubholidays(Request $request)
     {
         $validated = $this->validatePh($request);
         $sync      = new PublicHolidayRosterSync();
+        // Notifikasi ke karyawan yang liburnya bertambah (sesuai agama), lihat PublicHolidayNotifier
+        $notify    = PublicHolidayNotifier::before([$validated['date']]);
 
         DB::transaction(function () use ($validated, $sync) {
             Ph::create($validated);
-            $sync->syncDates([$validated['date']]);
+            NotifyRosterChanged::quietly(fn() => $sync->syncDates([$validated['date']]));
         });
+        $notify->send();
 
         return redirect()->route('pages.Pubholi')
             ->with('success', 'Public Holiday berhasil ditambahkan.' . $sync->message());
@@ -139,11 +144,13 @@ public function getPubholidays(Request $request)
 
         $validated = $this->validatePh($request, $pubholi->id);
         $sync      = new PublicHolidayRosterSync();
+        $notify    = PublicHolidayNotifier::before([$oldDate, $validated['date']]);
 
         DB::transaction(function () use ($pubholi, $validated, $oldDate, $sync) {
             $pubholi->update($validated);
-            $sync->syncDates([$oldDate, $validated['date']]);
+            NotifyRosterChanged::quietly(fn() => $sync->syncDates([$oldDate, $validated['date']]));
         });
+        $notify->send();
 
         return redirect()->route('pages.Pubholi')
             ->with('success', 'Public Holiday berhasil diperbarui.' . $sync->message());
@@ -158,12 +165,14 @@ public function getPubholidays(Request $request)
             return redirect()->route('pages.Pubholi')->with('error', self::CLOSED_PERIOD_MESSAGE);
         }
 
-        $sync = new PublicHolidayRosterSync();
+        $sync   = new PublicHolidayRosterSync();
+        $notify = PublicHolidayNotifier::before([$date]);
 
         DB::transaction(function () use ($pubholi, $date, $sync) {
             $pubholi->delete();
-            $sync->syncDates([$date]);
+            NotifyRosterChanged::quietly(fn() => $sync->syncDates([$date]));
         });
+        $notify->send();
 
         return redirect()->route('pages.Pubholi')
             ->with('success', 'Public Holiday berhasil dihapus.' . $sync->message());
@@ -256,7 +265,9 @@ public function getPubholidays(Request $request)
         return back()->with('import_errors', $import->errors());
     }
 
-    $sync = (new PublicHolidayRosterSync())->syncDates($import->importedDates);
+    $sync = NotifyRosterChanged::quietly(fn() => (new PublicHolidayRosterSync())->syncDates($import->importedDates));
+    // Satu notifikasi ringkas per karyawan untuk semua libur baru yang berlaku baginya
+    PublicHolidayNotifier::afterInsert($import->importedDates, $import->importedKeys)->send();
 
     return back()->with('success', 'Public Holidays imported successfully!' . $sync->message());
 }

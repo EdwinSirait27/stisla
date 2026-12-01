@@ -16,7 +16,9 @@
         \App\Models\SkLetter::FINAL_STATUS => 'is-approved', 'Cancelled' => 'is-cancelled', default => '',
     };
     $applyLater = $sk->isFinal() && $sk->effective_date && $sk->effective_date->isFuture();
-    $menetapkan = trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li)\s*/?>#i', "\n", (string) $sk->menetapkan_text)), ENT_QUOTES));
+    // Isi SK dari TinyMCE: HTML yang sudah dibersihkan; isi lama berupa teks biasa jadi paragraf
+    $rich = fn($v) => \App\Support\RichText::toHtml($v);
+    $menetapkan = \App\Support\RichText::plain($sk->menetapkan_text) !== '' ? $rich($sk->menetapkan_text) : '';
     // Persetujuan berurutan: langkah putaran sekarang; putaran sebelumnya untuk riwayat
     $current = $rounds->get($sk->round) ?? collect();
     $previous = $rounds->except([$sk->round]);
@@ -184,16 +186,16 @@
                             @foreach ([['Menimbang', $sk->menimbang, 'content_menimbang'], ['Mengingat', $sk->mengingat, 'content_mengingat']] as [$label, $items, $col])
                                 @if ($items->isNotEmpty())
                                     <h3>{{ $label }}</h3>
-                                    <ol>@foreach ($items as $it)<li>{{ $it->{$col} }}</li>@endforeach</ol>
+                                    <ol>@foreach ($items as $it)<li class="sk-rich">{!! $rich($it->{$col}) !!}</li>@endforeach</ol>
                                 @endif
                             @endforeach
                             @if ($menetapkan !== '')
                                 <h3>Menetapkan</h3>
-                                <p style="margin:0">{!! nl2br(e($menetapkan)) !!}</p>
+                                <div class="sk-rich">{!! $menetapkan !!}</div>
                             @endif
                             @if ($sk->keputusan->isNotEmpty())
                                 <h3>Memutuskan</h3>
-                                <ol>@foreach ($sk->keputusan as $it)<li>{{ $it->content_keputusan }}</li>@endforeach</ol>
+                                <ol>@foreach ($sk->keputusan as $it)<li class="sk-rich">{!! $rich($it->content_keputusan) !!}</li>@endforeach</ol>
                             @endif
                             @if ($sk->menimbang->isEmpty() && $sk->mengingat->isEmpty() && $menetapkan === '' && $sk->keputusan->isEmpty())
                                 <p class="emp-help" style="margin:0">Isi SK belum ditulis.</p>

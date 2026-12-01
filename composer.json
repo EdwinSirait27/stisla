@@ -11,6 +11,7 @@
         "barryvdh/laravel-dompdf": "^3.1",
         "barryvdh/laravel-snappy": "^1.0",
         "doctrine/dbal": "^3.7",
+        "ezyang/htmlpurifier": "^4.19",
         "guzzlehttp/guzzle": "^7.9",
         "laravel/breeze": "^1.19",
         "laravel/framework": "^10.0",

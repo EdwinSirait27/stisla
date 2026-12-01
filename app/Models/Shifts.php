@@ -22,6 +22,13 @@ class Shifts extends Model
                 $model->{$model->getKeyName()} = Uuid::uuid7()->toString();
             }
         });
+
+        // Jam kerja shift diubah → notifikasi ke karyawan yang terjadwal memakai shift ini (lihat NotifyShiftChanged)
+        static::updated(function (Shifts $shift) {
+            if ($shift->wasChanged(\App\Jobs\NotifyShiftChanged::TIME_FIELDS)) {
+                \App\Jobs\NotifyShiftChanged::remember($shift);
+            }
+        });
     }
     protected $fillable = [
         'store_id',

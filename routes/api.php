@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\HolidayController;
 use App\Http\Controllers\Api\EmployeeDirectoryController;
 use App\Http\Controllers\Api\ToilBalanceController;
 use App\Http\Controllers\Api\AnnouncementController;
+use App\Http\Controllers\Api\AppSettingController;
 
 /*
 |--------------------------------------------------------------------------
@@ -79,6 +80,8 @@ Route::middleware(['auth:sanctum', 'device.check', 'mobile.access'])->group(func
         Route::get('/mobile/employees', [EmployeeDirectoryController::class, 'index']);
         Route::get('/mobile/employees/{id}', [EmployeeDirectoryController::class, 'show'])->whereUuid('id');
         Route::get('/mobile/roster', [AttendanceController::class, 'myRoster']);
+        // Pengaturan dari HR (kunci aplikasi sidik jari / PIN), lihat halaman web Mobile App Setting
+        Route::get('/mobile/app-settings', [AppSettingController::class, 'show']);
         // Pelacakan lokasi selama jam kerja (store_bound)
         Route::get('/mobile/attendance/tracking', [AttendanceTrackingController::class, 'show']);
         Route::post('/mobile/attendance/tracking/events/{id}/reason', [AttendanceTrackingController::class, 'reason'])->whereUuid('id');

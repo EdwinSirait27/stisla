@@ -196,7 +196,9 @@ class EmployeeDirectoryController extends Controller
         ];
 
         if ($level === 'manage') {
-            $join = $e->join_date ? Carbon::parse($e->join_date) : null;
+            // Nilai asli kolom: accessor join_date mengubah null jadi tanggal hari ini.
+            $rawJoin = $e->getRawOriginal('join_date');
+            $join = $rawJoin ? Carbon::parse($rawJoin) : null;
             $diff = $join?->diff(now());
             $data['work'] = [
                 'status_employee'   => $e->status_employee,

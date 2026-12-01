@@ -28,9 +28,10 @@
         'notes'                => $e->pivot->notes,
     ])->values()->all() : []);
 
-    $clauses = fn($key, $col) => old($key) ?? ($isEdit ? $skLetter->{$key}->pluck($col)->all() : []);
-    // Isi "menetapkan" lama berupa HTML dari editor: tampilkan sebagai teks biasa
-    $menetapkan = old('menetapkan_text', $isEdit ? trim(html_entity_decode(strip_tags(preg_replace('#<(br|/p|/li)\s*/?>#i', "\n", (string) $skLetter->menetapkan_text)), ENT_QUOTES)) : '');
+    // Isi SK diedit dengan TinyMCE: isi lama berupa teks biasa diubah jadi paragraf, HTML dibersihkan (App\Support\RichText)
+    $rich = fn($value) => \App\Support\RichText::toHtml(is_string($value) ? $value : null);
+    $clauses = fn($key, $col) => array_map($rich, (array) (old($key) ?? ($isEdit ? $skLetter->{$key}->pluck($col)->all() : [])));
+    $menetapkan = $rich(old('menetapkan_text', $isEdit ? $skLetter->menetapkan_text : ''));
 
     $typeData = $sktypes->mapWithKeys(fn($t) => [$t->id => [
         'salary' => (bool) $t->affects_salary, 'position' => (bool) $t->affects_position,
@@ -141,7 +142,7 @@
         <div class="pr-panel-head">
             <div>
                 <h2 class="pr-panel-title" id="h-content">Isi SK</h2>
-                <span class="pr-panel-sub">Urutan di sini sama dengan urutan di PDF. Baris kosong diabaikan.</span>
+                <span class="pr-panel-sub">Urutan di sini sama dengan urutan di PDF. Baris kosong diabaikan. Format (tebal, miring, garis bawah, daftar, rata teks) ikut tampil di PDF.</span>
             </div>
         </div>
         <div class="emp-fields">
@@ -149,9 +150,9 @@
                        ['mengingat', 'Mengingat', 'content_mengingat', 'Mis. Peraturan Perusahaan pasal 12']] as [$key, $label, $col, $ph])
                 <div class="emp-field">
                     <label>{{ $label }}</label>
-                    <ol class="sk-clauses" data-clauses="{{ $key }}" data-placeholder="{{ $ph }}">
+                    <ol class="sk-clauses" data-clauses="{{ $key }}" data-label="{{ $label }}" data-placeholder="{{ $ph }}">
                         @foreach ($clauses($key, $col) as $text)
-                            <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input" name="{{ $key }}[]" rows="2" aria-label="{{ $label }}">{{ $text }}</textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
+                            <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input sk-rich" name="{{ $key }}[]" rows="2" aria-label="{{ $label }}" placeholder="{{ $ph }}">{{ $text }}</textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
                         @endforeach
                     </ol>
                     <button type="button" class="pr-btn pr-btn-sm" data-add-clause="{{ $key }}" style="margin-top:8px"><i class="fas fa-plus" aria-hidden="true"></i> Tambah {{ strtolower($label) }}</button>
@@ -159,13 +160,14 @@
             @endforeach
             <div class="emp-field">
                 <label for="menetapkan_text">Menetapkan</label>
-                <textarea id="menetapkan_text" name="menetapkan_text" class="emp-input" rows="3" maxlength="5000" placeholder="Mis. Keputusan Direksi tentang pengangkatan karyawan tetap">{{ $menetapkan }}</textarea>
+                <textarea id="menetapkan_text" name="menetapkan_text" class="emp-input sk-rich" rows="3" aria-label="Menetapkan" placeholder="Mis. Keputusan Direksi tentang pengangkatan karyawan tetap">{{ $menetapkan }}</textarea>
+                <span class="emp-help">Kosongkan untuk memakai judul SK.</span>
             </div>
             <div class="emp-field">
                 <label>Memutuskan</label>
-                <ol class="sk-clauses" data-clauses="keputusan" data-placeholder="Mis. Terhitung mulai tanggal berlaku, karyawan tersebut menjabat sebagai ...">
+                <ol class="sk-clauses" data-clauses="keputusan" data-label="Keputusan" data-placeholder="Mis. Terhitung mulai tanggal berlaku, karyawan tersebut menjabat sebagai ...">
                     @foreach ($clauses('keputusan', 'content_keputusan') as $text)
-                        <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input" name="keputusan[]" rows="2" aria-label="Keputusan">{{ $text }}</textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
+                        <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input sk-rich" name="keputusan[]" rows="2" aria-label="Keputusan" placeholder="Mis. Terhitung mulai tanggal berlaku, karyawan tersebut menjabat sebagai ...">{{ $text }}</textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
                     @endforeach
                 </ol>
                 <button type="button" class="pr-btn pr-btn-sm" data-add-clause="keputusan" style="margin-top:8px"><i class="fas fa-plus" aria-hidden="true"></i> Tambah keputusan</button>
@@ -208,12 +210,13 @@
 </form>
 
 <template id="clause-template">
-    <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input" rows="2"></textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
+    <li class="sk-clause"><span class="sk-clause-num"></span><textarea class="emp-input sk-rich" rows="2"></textarea><button type="button" class="sk-icon" data-remove-clause aria-label="Hapus baris"><i class="fas fa-xmark" aria-hidden="true"></i></button></li>
 </template>
 
 @push('scripts')
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="{{ asset('js/tinymce/tinymce.min.js') }}"></script>
     <script>
         // Setelah ready: inisialisasi global Stisla sudah jalan, jadi select2 di sini tidak dibungkus ulang
         $(function() {
@@ -374,27 +377,74 @@
                 const p = Math.max(0, e.target.value.length - pos); e.target.setSelectionRange(p, p);
             });
 
+            // ── Isi SK: menimbang, mengingat, menetapkan, keputusan memakai TinyMCE (public/js/tinymce) ──
+            // Toolbar ringkas; tag yang diizinkan sama dengan App\Support\RichText di server (tanpa gambar, warna, font).
+            const RICH = {
+                license_key: 'gpl', menubar: false, branding: false, promotion: false, statusbar: false,
+                plugins: 'lists link autoresize',
+                toolbar: 'bold italic underline | bullist numlist | alignleft alignjustify | link | removeformat',
+                valid_elements: 'p[style],br,strong/b,em/i,u,s,sub,sup,ul,ol[start],li,a[href|title|target]',
+                valid_styles: { '*': 'text-align' },
+                paste_data_images: false,
+                link_default_target: '_blank',
+                min_height: 110, max_height: 420, autoresize_bottom_margin: 8,
+                content_style: 'body { font-family: Nunito, Arial, sans-serif; font-size: 14px; line-height: 1.55; margin: 8px 10px; } p { margin: 0 0 .4em; } ul, ol { margin: 0 0 .4em; padding-left: 1.4em; }',
+                setup: ed => ed.on('change input undo redo', () => ed.save()),
+            };
+            const LIMITS = { menetapkan_text: 5000, menimbang: 1000, mengingat: 1000, keputusan: 2000 };
+            let richSeq = 0;
+            function richInit(ta, focus = false) {
+                if (!ta.id) ta.id = 'sk-rich-' + (++richSeq);
+                if (!window.tinymce) { if (focus) ta.focus(); return; }
+                tinymce.init({ ...RICH, target: ta, placeholder: ta.getAttribute('placeholder') || '', iframe_aria_text: ta.getAttribute('aria-label') || 'Isi SK' })
+                    .then(([ed]) => { if (focus && ed) ed.focus(); });
+            }
+            const richText = ta => {
+                const ed = window.tinymce && tinymce.get(ta.id);
+                return (ed ? ed.getContent({ format: 'text' }) : ta.value.replace(/<[^>]*>/g, '')).replace(/\u00a0/g, ' ').trim();
+            };
+
             // Daftar pasal
             const tpl = document.getElementById('clause-template');
-            function renumber(list) { list.querySelectorAll('.sk-clause-num').forEach((s, i) => s.textContent = (i + 1) + '.'); }
+            function renumber(list) {
+                list.querySelectorAll('.sk-clause').forEach((li, i) => {
+                    li.querySelector('.sk-clause-num').textContent = (i + 1) + '.';
+                    const ta = li.querySelector('textarea');
+                    ta.setAttribute('aria-label', `${list.dataset.label} nomor ${i + 1}`);
+                });
+            }
             document.querySelectorAll('[data-clauses]').forEach(list => {
                 if (!list.children.length) addClause(list, false);
                 renumber(list);
             });
+            document.querySelectorAll('#sk-form textarea.sk-rich').forEach(ta => richInit(ta));
             function addClause(list, focus = true) {
                 const li = tpl.content.firstElementChild.cloneNode(true);
                 const ta = li.querySelector('textarea');
-                ta.name = list.dataset.clauses + '[]'; ta.placeholder = list.dataset.placeholder; ta.setAttribute('aria-label', list.dataset.clauses);
-                list.appendChild(li); renumber(list); if (focus) ta.focus();
+                ta.name = list.dataset.clauses + '[]'; ta.placeholder = list.dataset.placeholder;
+                list.appendChild(li); renumber(list);
+                if (focus) richInit(ta, true);
             }
             document.querySelectorAll('[data-add-clause]').forEach(b => b.addEventListener('click', () => addClause(document.querySelector(`[data-clauses="${b.dataset.addClause}"]`))));
             document.getElementById('sk-form').addEventListener('click', e => {
                 const b = e.target.closest('[data-remove-clause]'); if (!b) return;
-                const list = b.closest('[data-clauses]'); b.closest('li').remove();
-                if (!list.children.length) addClause(list, false); renumber(list);
+                const list = b.closest('[data-clauses]'); const li = b.closest('li');
+                const ta = li.querySelector('textarea');
+                if (window.tinymce && ta.id) tinymce.get(ta.id)?.remove();
+                li.remove();
+                if (!list.children.length) { addClause(list, false); richInit(list.querySelector('textarea')); }
+                renumber(list);
             });
 
             document.getElementById('sk-form').addEventListener('submit', e => {
+                if (window.tinymce) tinymce.triggerSave(); // salin isi editor ke textarea sebelum dikirim
+                for (const ta of document.querySelectorAll('#sk-form textarea.sk-rich')) {
+                    const key = ta.id === 'menetapkan_text' ? 'menetapkan_text' : ta.name.replace('[]', '');
+                    if (richText(ta).length <= LIMITS[key]) continue;
+                    e.preventDefault();
+                    const ed = window.tinymce && tinymce.get(ta.id); ed ? ed.focus() : ta.focus();
+                    return Swal.fire({ icon: 'error', title: `${ta.getAttribute('aria-label')} terlalu panjang`, text: `Maksimal ${LIMITS[key].toLocaleString('id-ID')} karakter.` });
+                }
                 collect();
                 if (!rows.length) { e.preventDefault(); $('#add-employee').select2('open'); $('#people-empty').text('Tambahkan minimal satu karyawan sebelum menyimpan.'); return; }
                 if (!approvers.length) { e.preventDefault(); $('#approver-select').select2('open'); document.getElementById('approver-empty').textContent = 'Pilih minimal satu approver sebelum menyimpan.'; }

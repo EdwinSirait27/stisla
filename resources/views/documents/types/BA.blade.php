@@ -12,6 +12,11 @@
             box-sizing: border-box;
         }
 
+        /* Margin halaman lewat @page + html (dompdf), supaya halaman 2 dst. juga punya margin.
+           Area bawah dipakai footer (position: fixed, diulang di setiap halaman). */
+        @page { margin: 12mm 15mm 20mm 15mm; }
+        html { margin: 12mm 15mm 20mm 15mm; }
+
         body {
             font-family: 'Times New Roman', Times, serif;
             font-size: 11pt;
@@ -20,20 +25,17 @@
         }
 
         .page {
-            padding: 12mm 15mm 12mm 15mm;
             position: relative;
-            overflow: hidden;
-            min-height: 270mm;
         }
 
-        /* ── Watermark logo ── */
+        /* ── Watermark logo: fixed, jadi muncul di tengah setiap halaman ── */
         .watermark-logo {
-            position: absolute;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
+            position: fixed;
+            top: 70mm;
+            left: 0;
+            right: 0;
+            text-align: center;
             opacity: 0.07;
-            pointer-events: none;
             z-index: 0;
         }
 
@@ -43,7 +45,7 @@
             object-fit: contain;
         }
 
-        .page>*:not(.watermark-logo) {
+        .page>*:not(.watermark-logo):not(.doc-footer) {
             position: relative;
             z-index: 1;
         }
@@ -221,9 +223,9 @@
 
         .doc-footer {
             position: fixed;
-            bottom: 20px;
-            left: 40px;
-            right: 40px;
+            bottom: -14mm;
+            left: 0;
+            right: 0;
             text-align: center;
             font-size: 8pt;
             color: #555;
@@ -239,6 +241,13 @@
         .ba-meta td.k { width: 120px; }
         .ba-meta td.s { width: 12px; }
         .ba-body { font-size: 11pt; line-height: 1.55; text-align: left; margin-bottom: 14px; }
+        .ba-body p { margin: 0 0 8px; }
+        .ba-body ul, .ba-body ol { margin: 0 0 8px; padding-left: 20px; }
+        .ba-body h3, .ba-body h4 { margin: 10px 0 4px; font-size: 11pt; }
+        .ba-body blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 2px solid #999; }
+        .ba-body table { width: 100%; margin: 0 0 8px; border-collapse: collapse; font-size: 10pt; }
+        .ba-body th, .ba-body td { border: 1px solid #555; padding: 3px 5px; vertical-align: top; text-align: left; }
+        .ba-body a { color: #000; }
         .ba-sign-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 10pt; page-break-inside: avoid; }
         .ba-sign-table td { width: 33%; padding: 6px 4px 14px; text-align: center; vertical-align: top; }
         .ba-sign-role { font-size: 9.5pt; margin-bottom: 4px; }
@@ -267,13 +276,19 @@
         $recipients = $document->recipients;
     @endphp
 
-    <div class="page">
+    {{-- Elemen fixed harus di awal body supaya dompdf mengulangnya di setiap halaman --}}
+    @if ($company->foto)
+        <div class="watermark-logo">
+            <img src="{{ public_path('storage/' . $company->foto) }}" alt="Watermark">
+        </div>
+    @endif
+    <div class="doc-footer">
+        Dokumen ini diterbitkan secara elektronik oleh {{ $company->name }} &nbsp;|&nbsp;
+        Nomor: {{ $document->document_number }} &nbsp;|&nbsp;
+        Disetujui lengkap: {{ $tgl($content->completed_at) }}
+    </div>
 
-        @if ($company->foto)
-            <div class="watermark-logo">
-                <img src="{{ public_path('storage/' . $company->foto) }}" alt="Watermark">
-            </div>
-        @endif
+    <div class="page">
 
         {{-- ── Kop Surat ── --}}
         <div class="kop">
@@ -313,7 +328,8 @@
         </table>
 
         {{-- dompdf tidak andal dengan pre-wrap: baris baru dijadikan <br>, teks tetap di-escape --}}
-        <div class="ba-body">{!! nl2br(e($content->body)) !!}</div>
+        {{-- Uraian dari TinyMCE, sudah dibersihkan (App\Support\RichText). Isi lama teks biasa jadi paragraf. --}}
+        <div class="ba-body">{!! $content->bodyHtml() !!}</div>
 
         @if ($attachments->isNotEmpty())
             <div class="ba-att">
@@ -365,11 +381,6 @@
             </div>
         @endif
 
-        <div class="doc-footer">
-            Dokumen ini diterbitkan secara elektronik oleh {{ $company->name }} &nbsp;|&nbsp;
-            Nomor: {{ $document->document_number }} &nbsp;|&nbsp;
-            Disetujui lengkap: {{ $tgl($content->completed_at) }}
-        </div>
     </div>
 </body>
 

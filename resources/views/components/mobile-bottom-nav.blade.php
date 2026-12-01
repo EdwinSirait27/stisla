@@ -31,6 +31,7 @@
             ['Absensi mobile', 'fa-mobile-screen', 'pages.AttendanceMobile', ['ManageAttendanceMobile', 'ManageAttendanceMobileSPVManager', 'ViewAttendanceMobile']],
             ['Absensi lembur', 'fa-user-clock', 'pages.OvertimeAttendanceMobile', ['ManageOvertimeAttendanceMobile', 'ManageOvertimeAttendanceMobileSPVManager', 'ViewOvertimeAttendanceMobile']],
             ['Device terdaftar', 'fa-mobile-retro', 'pages.RegisteredDevice', ['ManageRegisteredDevice', 'ManageRegisteredDeviceSPVManager', 'ViewRegisteredDevice']],
+            ['Kunci aplikasi mobile', 'fa-fingerprint', 'mobileappsetting.index', ['ManageMobileAppSetting']],
         ],
         'TOIL' => [
             ['Saldo TOIL saya', 'fa-hourglass-half', 'toil.balance', ['toil']],

@@ -14,6 +14,8 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+use App\Support\RichText;
 
 /**
  * Berita acara dengan approval bertingkat (lihat BeritaAcaraService untuk alurnya).
@@ -216,7 +218,8 @@ class BeritaAcaraController extends Controller
             'event_at'      => 'nullable|date',
             'locations'     => 'nullable|array|max:' . self::MAX_LOCATIONS,
             'locations.*'   => ['distinct', 'uuid', Rule::exists('stores_tables', 'id')],
-            'body'          => 'required|string|max:20000',
+            // HTML dari TinyMCE; batas 20.000 karakter dihitung dari teksnya (lihat setelah validasi)
+            'body'          => 'required|string|max:200000',
             'approvers'     => 'required|array|min:1|max:' . BeritaAcaraService::MAX_APPROVERS,
             'approvers.*'   => ['required', 'distinct', Rule::in($activeIds())],
             'recipients'    => 'nullable|array|max:' . BeritaAcaraService::MAX_RECIPIENTS,
@@ -230,7 +233,7 @@ class BeritaAcaraController extends Controller
             $rules['document_type_id'] = ['required', Rule::in($allowedTypes)];
         }
 
-        return $request->validate($rules, [
+        $v = $request->validate($rules, [
             'document_type_id.required' => 'Pilih jenis berita acara.',
             'document_type_id.in'       => 'Jenis ini belum diaktifkan untuk perusahaan Anda.',
             'subject.required'          => 'Perihal wajib diisi.',
@@ -244,7 +247,20 @@ class BeritaAcaraController extends Controller
             'attachments.max'           => 'Maksimal ' . BeritaAcaraService::MAX_FILES . ' lampiran.',
             'attachments.*.mimes'       => 'Lampiran harus JPG, PNG, WEBP, atau PDF.',
             'attachments.*.max'         => 'Ukuran lampiran maksimal 5 MB.',
+            'body.max'                  => 'Uraian terlalu panjang.',
         ]);
+
+        // Uraian dibersihkan (hanya format dokumen; script & atribut berbahaya dibuang), lalu dicek isinya
+        $v['body'] = RichText::sanitize($v['body']);
+        $length = mb_strlen(RichText::plain($v['body']));
+        if ($length === 0) {
+            throw ValidationException::withMessages(['body' => 'Uraian wajib diisi.']);
+        }
+        if ($length > 20000) {
+            throw ValidationException::withMessages(['body' => 'Uraian maksimal 20.000 karakter (sekarang ' . number_format($length, 0, ',', '.') . ').']);
+        }
+
+        return $v;
     }
 
     private function contentFrom(array $v): array
@@ -259,7 +275,7 @@ class BeritaAcaraController extends Controller
             'location'  => $storeIds
                 ? collect($storeIds)->map(fn($id) => $names[$id] ?? null)->filter()->implode(', ')
                 : null,
-            'body'     => trim($v['body']),
+            'body'     => $v['body'], // sudah dibersihkan RichText::sanitize di validated()
         ];
     }
 

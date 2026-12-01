@@ -187,6 +187,15 @@
     .sk-clause { display: grid; grid-template-columns: 2.2em minmax(0, 1fr) auto; gap: var(--pr-space-xs); align-items: start; }
     .sk-clause-num { padding-top: var(--pr-space-xs); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--pr-ink-2); text-align: right; }
     .sk-clause textarea { min-height: 44px; }
+    /* Editor TinyMCE di isi SK: ikut lebar kolom, nomor sejajar baris pertama teks (di bawah toolbar) */
+    .sk-clause .tox-tinymce { min-width: 0; border-color: var(--pr-rule); border-radius: var(--pr-radius-sm); }
+    .sk-clause:has(.tox-tinymce) .sk-clause-num { padding-top: 48px; }
+    .emp-field > .tox-tinymce { border-color: var(--pr-rule); border-radius: var(--pr-radius-sm); }
+    /* Isi SK berformat di halaman detail */
+    .sk-text .sk-rich p { margin: 0 0 .35em; }
+    .sk-text .sk-rich p:last-child { margin-bottom: 0; }
+    .sk-text .sk-rich ul, .sk-text .sk-rich ol { margin: .2em 0 .35em; padding-left: 1.4em; }
+    .sk-text .sk-rich a { color: var(--pr-accent-strong); text-decoration: underline; }
     .sk-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border: 1px solid var(--pr-rule); border-radius: var(--pr-radius-sm); background: var(--pr-panel); color: var(--pr-ink-2); cursor: pointer; transition: background-color var(--pr-dur-micro) var(--pr-ease), color var(--pr-dur-micro) var(--pr-ease); }
     .sk-icon:hover { background: var(--pr-error-soft); color: var(--pr-error); }
 
