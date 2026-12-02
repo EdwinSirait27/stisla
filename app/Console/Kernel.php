@@ -72,6 +72,11 @@ class Kernel extends ConsoleKernel
             ->dailyAt('00:10')
             ->timezone('Asia/Makassar')
             ->withoutOverlapping();
+        // Karyawan baru / mutasi ikut menerima SOP yang scope-nya mencakup mereka
+        $schedule->command('sop:sync-distributions')
+            ->dailyAt('01:30')
+            ->timezone('Asia/Makassar')
+            ->withoutOverlapping();
     }
     /**
      * Register the commands for the application.

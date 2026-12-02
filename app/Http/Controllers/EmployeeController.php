@@ -130,78 +130,95 @@ class EmployeeController extends Controller
         ));
     }
 
+    /**
+     * Data bagan organisasi (JSON). Atasan setiap karyawan ditentukan dari SELURUH karyawan aktif, baru
+     * kemudian disaring per lokasi / departemen, supaya filter tidak mengubah siapa atasan siapa.
+     *
+     * Atasan (sama urutannya dengan Employee::atasanStruktur, tetapi dihitung di memori tanpa query per karyawan):
+     *   1. manual   : dari employee_atasans (atasan utama dulu), hanya atasan yang masih aktif.
+     *   2. inferred : belum diatur, ditebak: grading satu tingkat di atasnya yang terdekat di lokasi + departemen
+     *                 utama yang sama, lalu departemen yang sama, lalu siapa saja. Ditandai supaya HR melengkapinya.
+     */
     public function getBagan(Request $request)
     {
         /** @var \App\Models\User|null $user */
-
         $user = auth()->user();
-
         if (!$user->hasPermissionTo('ManageEmployee')) {
             abort(403);
         }
+        $request->validate(['store_id' => 'nullable|string|max:64', 'department_id' => 'nullable|string|max:64']);
+        $storeId = $request->store_id && $request->store_id !== 'all' ? $request->store_id : null;
+        $departmentId = $request->department_id && $request->department_id !== 'all' ? $request->department_id : null;
 
         try {
-            $storeId = $request->store_id;
-            $departmentId = $request->department_id;
-            $employees = Employee::with(['grading', 'atasanList'])
-                ->when(
-                    $storeId && $storeId !== 'all',
-                    fn($q) => $q->whereHas('store', fn($q) => $q->where('stores_tables.id', $storeId))
-                )
-                ->when(
-                    $departmentId && $departmentId !== 'all',
-                    fn($q) => $q->whereHas('department', fn($q) => $q->where('departments_tables.id', $departmentId))
-                )
-                ->whereHas('grading')
+            $all = Employee::with([
+                'grading:id,grading_name,level', 'company:id,name', 'position:id,name', 'store:id,name',
+                'department:id,department_name', 'atasanList:id,employee_name', 'users:id,employee_id',
+            ])
                 ->whereIn('status', ['Active', 'Pending'])
-                ->get()
-                ->sortBy('grading.level');
+                ->whereNull('deleted_at')
+                ->whereHas('grading')
+                ->get(['id', 'employee_name', 'employee_pengenal', 'status', 'photos', 'company_id', 'grading_id', 'join_date']);
 
-            Log::info('getBagan debug', [
-                'store_id'     => $storeId,
-                'department_id' => $departmentId,
-                'count'        => $employees->count(),
-            ]);
+            $byId = $all->keyBy('id');
+            $primary = fn($items) => $items->first(fn($i) => $i->pivot?->is_primary) ?? $items->first();
+            $info = $all->mapWithKeys(fn($e) => [$e->id => [
+                'level' => (int) $e->grading->level,
+                'store' => $primary($e->store)?->id,
+                'dept'  => $primary($e->department)?->id,
+            ]]);
+            // Kandidat atasan: grading tertinggi lebih dulu dicari dari yang terdekat (level terbesar yang masih di atas)
+            $ranked = $all->sortBy([fn($a, $b) => $info[$b->id]['level'] <=> $info[$a->id]['level'], fn($a, $b) => strcmp($a->employee_name, $b->employee_name)])->values();
 
-            $bagan = $employees->map(function ($employee) {
-                try {
-                    $atasan = $employee->atasan();
-
-                    $photoFilename = $employee->photos
-                        ? basename($employee->photos)
-                        : null;
-
-                    return [
-                        'id'            => $employee->id,
-                        'company_name'          => $employee->company->name,
-                        'name'          => $employee->employee_name,
-                        'position'      => $employee->primaryPosition()->first()?->name ?? '-',
-                        'grading'       => $employee->grading?->grading_name ?? '-',
-                        'grading_level' => $employee->grading?->level ?? 0,
-                        'photo'         => $photoFilename
-                            ? route('useremployee.photo', ['filename' => $photoFilename])
-                            : null,
-                        'atasan_id' => $employee->atasanStruktur()?->id ?? null,
-
-                        'all_positions'   => $employee->position->pluck('name')->join(', '),
-                        'all_stores'      => $employee->store->pluck('name')->join(', '),
-                        'all_departments' => $employee->department->pluck('department_name')->join(', '),
-                    ];
-                } catch (\Throwable $e) {
-                    Log::error('map error employee ' . $employee->id, [
-                        'error' => $e->getMessage(),
-                        'line'  => $e->getLine(),
-                    ]);
-                    return null;
+            $superior = [];
+            foreach ($all as $e) {
+                $manual = $e->atasanList->sortByDesc(fn($a) => (int) $a->pivot->is_primary)
+                    ->first(fn($a) => $a->id !== $e->id && $byId->has($a->id));
+                if ($manual) {
+                    $superior[$e->id] = [$manual->id, 'manual'];
+                    continue;
                 }
-            })->filter()->values();
-            return response()->json(['nodes' => $bagan]);
+                $me = $info[$e->id];
+                $above = $ranked->filter(fn($c) => $info[$c->id]['level'] < $me['level']);
+                $found = $above->first(fn($c) => $me['store'] && $me['dept'] && $info[$c->id]['store'] === $me['store'] && $info[$c->id]['dept'] === $me['dept'])
+                    ?? $above->first(fn($c) => $me['dept'] && $info[$c->id]['dept'] === $me['dept'])
+                    ?? $above->first();
+                $superior[$e->id] = $found ? [$found->id, 'inferred'] : [null, null];
+            }
+
+            $nodes = $all
+                ->when($storeId, fn($c) => $c->filter(fn($e) => $e->store->contains('id', $storeId)))
+                ->when($departmentId, fn($c) => $c->filter(fn($e) => $e->department->contains('id', $departmentId)))
+                ->map(function ($e) use ($superior, $byId, $primary) {
+                    [$atasanId, $source] = $superior[$e->id];
+                    $userId = $e->users?->id;
+                    return [
+                        'id'            => $e->id,
+                        'name'          => $e->employee_name,
+                        'nip'           => $e->employee_pengenal,
+                        'status'        => $e->status,
+                        'company_name'  => $e->company?->name,
+                        'position'      => $primary($e->position)?->name ?? '-',
+                        'grading'       => $e->grading?->grading_name ?? '-',
+                        'grading_level' => (int) ($e->grading?->level ?? 0),
+                        'department'    => $primary($e->department)?->department_name,
+                        'store'         => $primary($e->store)?->name,
+                        'join_date'     => ($raw = $e->getRawOriginal('join_date')) ? substr((string) $raw, 0, 10) : null,
+                        'photo'         => $e->photos ? route('useremployee.photo', ['filename' => basename($e->photos)]) : null,
+                        'atasan_id'     => $atasanId,
+                        'atasan_name'   => $atasanId ? $byId[$atasanId]->employee_name : null,
+                        'atasan_source' => $source,
+                        'url'           => $userId ? route('Employee.show', substr(hash('sha256', $userId . env('APP_KEY')), 0, 8)) : null,
+                        'all_positions'   => $e->position->pluck('name')->join(', '),
+                        'all_stores'      => $e->store->pluck('name')->join(', '),
+                        'all_departments' => $e->department->pluck('department_name')->join(', '),
+                    ];
+                })->values();
+
+            return response()->json(['nodes' => $nodes, 'total_active' => $all->count()]);
         } catch (\Throwable $e) {
-            return response()->json([
-                'error' => $e->getMessage(),
-                'line'  => $e->getLine(),
-                'file'  => $e->getFile(),
-            ], 500);
+            Log::error('Bagan organisasi gagal dimuat', ['error' => $e->getMessage(), 'line' => $e->getLine()]);
+            return response()->json(['error' => 'Bagan tidak bisa dimuat. Coba lagi, atau hubungi admin kalau masih gagal.'], 500);
         }
     }
     public function getActivities(Request $request)
@@ -1116,6 +1133,12 @@ class EmployeeController extends Controller
                 'mimes:jpg,jpeg,png,webp',
                 'max:512'
             ],
+            // Foto wajah acuan absen & lembur di aplikasi (verifikasi DeepFace); dikompres saat disimpan
+            'attendance_photos' => [
+                'nullable',
+                'mimes:jpg,jpeg,png,webp',
+                'max:2048'
+            ],
             'kk_photos' => [
                 'nullable',
                 'mimes:jpg,jpeg,png,webp',
@@ -1229,7 +1252,7 @@ class EmployeeController extends Controller
     */
         // Kompres & bersihkan lewat UploadStorage; ekstensi dari isi file. Tanda tangan tetap PNG transparan.
         $uploadToS3 = function ($file, string $safeName, string $suffix, string $folder) {
-            $field = ['photos' => 'photos', 'kk' => 'kk_photos', 'ktp' => 'ktp_photos', 'signature' => 'signature_file'][$suffix] ?? 'photos';
+            $field = ['photos' => 'photos', 'attendance' => 'attendance_photos', 'kk' => 'kk_photos', 'ktp' => 'ktp_photos', 'signature' => 'signature_file'][$suffix] ?? 'photos';
             return app(\App\Services\UploadStorage::class)->put(
                 $file, $folder, $safeName . '-' . $suffix, \App\Services\UploadStorage::IMAGES, 's3', $suffix === 'signature', $field
             );
@@ -1251,6 +1274,17 @@ class EmployeeController extends Controller
                 $safeName,
                 'photos',
                 'employees-photos'
+            );
+        }
+
+        // Foto absensi (acuan verifikasi wajah absen & lembur di aplikasi mobile)
+        $attendancePhotoPath = null;
+        if ($request->hasFile('attendance_photos')) {
+            $attendancePhotoPath = $uploadToS3(
+                $request->file('attendance_photos'),
+                $safeName,
+                'attendance',
+                'employees-attendance-photos'
             );
         }
 
@@ -1315,6 +1349,8 @@ class EmployeeController extends Controller
             $employeeId = $currentYearMonth . str_pad($sequence, 5, '0', STR_PAD_LEFT);
             $employees = Employee::create([
                 'photos'                  => $photoPath,
+                'attendance_photos'       => $attendancePhotoPath,
+                'attendance_photos_updated_at' => $attendancePhotoPath ? now() : null,
                 'kk_photos'               => $kkPhotoPath,
                 'ktp_photos'              => $ktpPhotoPath,
                 'signature'               => $signaturePath,
@@ -1432,6 +1468,7 @@ class EmployeeController extends Controller
         // dd($request->all());
         $validatedData = $request->validate([
             'photos'                  => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
+            'attendance_photos'       => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
             'kk_photos'               => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
             'ktp_photos'              => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
             'signature_file'          => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
@@ -1498,7 +1535,7 @@ class EmployeeController extends Controller
 
         // Kompres & bersihkan lewat UploadStorage; ekstensi dari isi file. Tanda tangan tetap PNG transparan.
         $uploadToS3 = function ($file, string $safeName, string $suffix, string $folder) {
-            $field = ['photos' => 'photos', 'kk' => 'kk_photos', 'ktp' => 'ktp_photos', 'signature' => 'signature_file'][$suffix] ?? 'photos';
+            $field = ['photos' => 'photos', 'attendance' => 'attendance_photos', 'kk' => 'kk_photos', 'ktp' => 'ktp_photos', 'signature' => 'signature_file'][$suffix] ?? 'photos';
             return app(\App\Services\UploadStorage::class)->put(
                 $file, $folder, $safeName . '-' . $suffix, \App\Services\UploadStorage::IMAGES, 's3', $suffix === 'signature', $field
             );
@@ -1509,6 +1546,7 @@ class EmployeeController extends Controller
 
         $oldPaths = [
             'photos'    => $employee->photos,
+            'attendance_photos' => $employee->attendance_photos,
             'kk_photos' => $employee->kk_photos,
             'ktp_photos' => $employee->ktp_photos,
             'signature' => $employee->signature,
@@ -1519,6 +1557,11 @@ class EmployeeController extends Controller
         if ($request->hasFile('photos')) {
             $newPaths['photos'] = $uploadToS3($request->file('photos'), $safeName, 'photos', 'employees-photos');
             $validatedData['photos'] = $newPaths['photos'];
+        }
+        if ($request->hasFile('attendance_photos')) {
+            $newPaths['attendance_photos'] = $uploadToS3($request->file('attendance_photos'), $safeName, 'attendance', 'employees-attendance-photos');
+            $validatedData['attendance_photos'] = $newPaths['attendance_photos'];
+            $validatedData['attendance_photos_updated_at'] = now();
         }
         if ($request->hasFile('kk_photos')) {
             $newPaths['kk_photos'] = $uploadToS3($request->file('kk_photos'), $safeName, 'kk', 'employees-kk-photos');
@@ -1680,7 +1723,7 @@ class EmployeeController extends Controller
                 $employee->update($validatedData);
 
                 // ── Hapus file lama di S3 ──
-                foreach (['photos', 'kk_photos', 'ktp_photos', 'signature'] as $key) {
+                foreach (['photos', 'attendance_photos', 'kk_photos', 'ktp_photos', 'signature'] as $key) {
                     if (isset($newPaths[$key]) && $oldPaths[$key] && Storage::disk('s3')->exists($oldPaths[$key])) {
                         Storage::disk('s3')->delete($oldPaths[$key]);
                     }

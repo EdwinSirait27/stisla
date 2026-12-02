@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\EmployeeDirectoryController;
 use App\Http\Controllers\Api\ToilBalanceController;
 use App\Http\Controllers\Api\AnnouncementController;
 use App\Http\Controllers\Api\AppSettingController;
+use App\Http\Controllers\Api\SopController as MobileSopController;
 
 /*
 |--------------------------------------------------------------------------
@@ -87,5 +88,23 @@ Route::middleware(['auth:sanctum', 'device.check', 'mobile.access'])->group(func
         Route::post('/mobile/attendance/tracking/events/{id}/reason', [AttendanceTrackingController::class, 'reason'])->whereUuid('id');
                 Route::post('/mobile/push-token', [AuthController::class, 'registerPushToken']); // tambahkan di sini
 
+        // SOP yang didistribusikan ke karyawan ini (hanya versi berlaku). Layar SOP di aplikasi wajib
+        // memblokir screenshot & rekam layar (expo-screen-capture).
+        Route::get('/mobile/sop', [MobileSopController::class, 'index'])->name('mobile.sop.index');
+        Route::get('/mobile/sop/{id}', [MobileSopController::class, 'show'])->whereUuid('id')->name('mobile.sop.show');
+        Route::get('/mobile/sop/{id}/file', [MobileSopController::class, 'file'])->whereUuid('id')->name('mobile.sop.file');
+        Route::get('/mobile/sop/{id}/attachments/{attachmentId}', [MobileSopController::class, 'attachment'])
+            ->whereUuid('id')->whereUuid('attachmentId')->name('mobile.sop.attachment');
+    });
+    Route::middleware('throttle:20,1')->group(function () {
+        Route::post('/mobile/sop/{id}/acknowledge', [MobileSopController::class, 'acknowledge'])->whereUuid('id')->name('mobile.sop.acknowledge');
+        Route::post('/mobile/sop/{id}/event', [MobileSopController::class, 'event'])->whereUuid('id')->name('mobile.sop.event');
+        Route::post('/mobile/sop/{id}/change-request', [MobileSopController::class, 'proposeChange'])->whereUuid('id')->name('mobile.sop.change-request');
+        // Unduh (permission DownloadSop): tautan bertanda tangan untuk dibuka di browser HP
+        Route::post('/mobile/sop/{id}/download', [MobileSopController::class, 'downloadLink'])->whereUuid('id')->name('mobile.sop.download');
     });
 });
+// Unduh SOP dari browser HP: tanpa token, hanya dengan tautan bertanda tangan berumur pendek dari
+// POST /mobile/sop/{id}/download. Tanda tangan, akses aplikasi, penerima, dan DownloadSop dicek di controller.
+Route::get('/mobile/sop-download/{id}/{user}', [MobileSopController::class, 'downloadFile'])
+    ->whereUuid('id')->whereUuid('user')->middleware('throttle:10,1')->name('mobile.sop.download-file');

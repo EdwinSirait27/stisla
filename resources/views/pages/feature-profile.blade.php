@@ -1641,6 +1641,7 @@
 
         $checks = [
             ['Foto profil', !empty($emp?->photos), null, 'Dipakai di dashboard dan dokumen.'],
+            ['Foto absensi', !empty($emp?->attendance_photos), null, 'Acuan wajah saat absen dan lembur di aplikasi. Diunggah dan diganti oleh HR.'],
             ['Foto KTP', !empty($emp?->ktp_photos), null, 'Untuk verifikasi data HR.'],
             ['Foto KK', !empty($emp?->kk_photos), null, 'Untuk data tanggungan dan BPJS.'],
             ['Tanda tangan', !empty($emp?->signature), null, 'Dipakai di SK dan surat. Sekali simpan, hanya HR yang bisa mengubah.'],
@@ -1878,6 +1879,23 @@
                                         @error($field)<span class="pf-error">{{ $message }}</span>@enderror
                                     </div>
                                 @endforeach
+                                {{-- Foto absensi: hanya dilihat. Diunggah HR di data karyawan, supaya tidak bisa diganti wajah orang lain. --}}
+                                @php $attSrc = $emp?->attendance_photos ? route('useremployeeattendance.photo', basename($emp->attendance_photos)) : null; @endphp
+                                <div class="pf-upload">
+                                    <span class="pf-upload-name">Foto absensi</span>
+                                    <div class="pf-thumb">
+                                        @if ($attSrc)
+                                            <img src="{{ $attSrc }}" alt="Foto absensi" onclick="openImageModal(this.src)">
+                                        @else
+                                            <span class="pf-thumb-empty"><i class="fas fa-image" aria-hidden="true"></i> Belum ada</span>
+                                        @endif
+                                    </div>
+                                    <span class="pf-file-state">
+                                        {{ $attSrc
+                                            ? 'Diatur HR' . ($emp->attendance_photos_updated_at ? ' ' . \Carbon\Carbon::parse($emp->attendance_photos_updated_at)->locale('id')->translatedFormat('j M Y') : '') . '. Wajah sudah banyak berubah? Minta HR menggantinya.'
+                                            : 'Belum diatur, absen di aplikasi dikunci. Minta HR mengunggah foto wajah Anda.' }}
+                                    </span>
+                                </div>
                             </div>
                         </div>
                         <div class="pf-form-foot">

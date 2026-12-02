@@ -133,8 +133,9 @@ class OvertimeAttendanceController extends Controller
         if (!$employee) {
             return response()->json(['success' => false, 'message' => 'Data karyawan tidak ditemukan'], 404);
         }
-        if (!$employee->photos) {
-            return response()->json(['success' => false, 'message' => 'Foto referensi karyawan belum tersedia, hubungi HR'], 422);
+        // Acuan verifikasi wajah: foto absensi (attendance_photos), bukan foto profil
+        if (!$employee->attendance_photos) {
+            return response()->json(['success' => false, 'message' => \App\Models\Employee::NO_ATTENDANCE_PHOTO_MESSAGE, 'code' => 'NO_ATTENDANCE_PHOTO'], 422);
         }
 
         // Kunci yang sama dengan absensi biasa: satu proses absen per karyawan pada satu waktu
@@ -192,7 +193,7 @@ class OvertimeAttendanceController extends Controller
             // Lembur: boleh dari mana saja (bukan aturan titik absen location_flexible)
             $location = $this->resolveLocation($employee, (float) $request->latitude, (float) $request->longitude, self::LOCATION_ANYWHERE);
 
-            $face = $this->verifyFace($request->file('photo'), $employee->photos);
+            $face = $this->verifyFace($request->file('photo'), $employee->attendance_photos);
             if (!$face['success']) {
                 return response()->json(['success' => false, 'message' => $face['message'], 'code' => $face['code'] ?? 'FACE_CHECK_FAILED'], 422);
             }

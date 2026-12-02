@@ -19,6 +19,9 @@ class Employee extends Model
 {
     use HasFactory, LogsActivity;
     protected $table = 'employees_tables';
+
+    /** Pesan saat foto absensi (attendance_photos) belum diatur: absen & lembur di aplikasi dikunci. */
+    public const NO_ATTENDANCE_PHOTO_MESSAGE = 'Foto absensi Anda belum diatur. Minta HR mengunggah foto wajah Anda di data karyawan, setelah itu absen bisa dilakukan.';
     public $incrementing = false;
     protected $keyType = 'string';
     protected static function boot()
@@ -33,6 +36,8 @@ class Employee extends Model
     protected $fillable = [
         'employee_name',
         'photos',
+        'attendance_photos',
+        'attendance_photos_updated_at',
         'kk_photos',
         'ktp_photos',
         'signature',
@@ -332,6 +337,7 @@ class Employee extends Model
                 $fieldLabels = [
                     'employee_name' => 'Employee Name',
                     'photos' => 'Photo',
+                    'attendance_photos' => 'Attendance Photo',
                     'kk_photos' => 'KK Photos',
                     'ktp_photos' => 'KTP Photos',
                     'company_id' => 'Company',

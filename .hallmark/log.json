@@ -1,5 +1,28 @@
 [
  {
+  "mode": "build",
+  "depth": "full",
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand",
+  "signature": "every SOP beside how many of the people it binds have confirmed reading it, each employee seeing what they still owe and by when, read in a guarded reader that writes their own name across the page",
+  "sections": [
+   "summary stats",
+   "tabs: untuk saya, perlu persetujuan, sedang dikerjakan, pustaka, usulan",
+   "sop list with acknowledgement bar",
+   "form: identity, content editor or upload, scope with live reach, ack, approvers, attachments, references",
+   "detail: versions, approval steps, publish, ack summary, scope, history, screenshot attempts",
+   "guarded reader with acknowledge bar",
+   "distribution report per employee",
+   "categories"
+  ],
+  "waived": [
+   "39b"
+  ],
+  "prompt": "SOP module with tiered approval, scope, distribution; views must resist screenshot and screen recording",
+  "date": "2026-12-02"
+ },
+ {
   "mode": "redesign",
   "depth": "full",
   "scope": "print",

@@ -19,6 +19,7 @@
             --pr-ink-2: oklch(42% 0.03 265);
             --pr-muted: oklch(55% 0.025 265);
             --pr-rule: oklch(91.5% 0.008 265);
+            --pr-field-edge: oklch(62% 0.02 265); /* tepi input & garis bagan, minimal 3:1 terhadap panel */
             --pr-accent: oklch(61% 0.17 276);
             --pr-accent-strong: oklch(52% 0.18 276);
             --pr-accent-deep: oklch(45% 0.17 276);
@@ -763,69 +764,80 @@
             white-space: nowrap;
         }
 
-        /* Bagan */
-        .emp-chart-tools {
-            display: flex;
-            flex-wrap: wrap;
-            align-items: flex-end;
-            gap: var(--pr-space-sm);
-            padding: var(--pr-space-sm) var(--pr-space-lg);
-            border-bottom: 1px solid var(--pr-rule);
-        }
+        /* Bagan organisasi */
+        .oc-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--pr-space-sm); padding: var(--pr-space-sm) var(--pr-space-lg); border-bottom: 1px solid var(--pr-rule); }
+        .oc-tools .pr-field { flex: 0 1 220px; min-width: 0; }
+        .oc-tools .pr-field label { display: block; margin-bottom: var(--pr-space-2xs); font-size: var(--pr-text-xs); font-weight: 600; color: var(--pr-ink-2); }
+        .oc-tools .oc-search { flex: 1 1 240px; }
+        .oc-tools .oc-search input { box-sizing: border-box; width: 100%; height: 38px; padding: 0 var(--pr-space-sm); border: 1px solid var(--pr-field-edge); border-radius: var(--pr-radius-sm); background: var(--pr-panel); font: inherit; font-size: var(--pr-text-sm); color: var(--pr-ink); }
+        .oc-tools .oc-search input:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 0; }
+        .oc-actions { display: flex; flex-wrap: wrap; gap: var(--pr-space-xs); }
+        .oc-zoom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pr-space-2xs); margin-left: auto; }
+        .oc-zoom output { min-width: 44px; text-align: center; font-size: var(--pr-text-xs); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--pr-ink-2); }
+        .oc-note { min-height: 1.4em; margin: 0; line-height: 1.5; padding: var(--pr-space-2xs) var(--pr-space-lg) 0; font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+        .oc-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); margin: var(--pr-space-xs) 0 0; border-top: 1px solid var(--pr-rule); border-bottom: 1px solid var(--pr-rule); }
+        .oc-stats > div { padding: var(--pr-space-sm) var(--pr-space-lg); border-right: 1px solid var(--pr-rule); }
+        .oc-stats > div:last-child { border-right: 0; }
+        .oc-stats dt { font-size: var(--pr-text-xs); font-weight: 700; color: var(--pr-ink-2); }
+        .oc-stats dd { margin: 2px 0 0; font-size: var(--pr-text-xl); font-weight: 800; font-variant-numeric: tabular-nums; color: var(--pr-ink); }
+        .oc-stats dd small { display: block; font-size: var(--pr-text-xs); font-weight: 400; line-height: 1.4; color: var(--pr-ink-2); }
+        .oc-stats .is-warn dd { color: var(--pr-warn); }
+        .oc-legend { display: flex; flex-wrap: wrap; gap: var(--pr-space-xs) var(--pr-space-lg); padding: var(--pr-space-xs) var(--pr-space-lg); border-bottom: 1px solid var(--pr-rule); font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+        .oc-legend span { display: inline-flex; align-items: center; gap: var(--pr-space-xs); }
+        .oc-swatch { display: inline-block; width: 28px; height: 0; border-top: 2px solid var(--pr-field-edge); }
+        .oc-swatch.is-inferred { border-top-style: dashed; }
 
-        .emp-chart-tools .pr-field {
-            flex: 0 1 220px;
-        }
+        #chart-area { position: relative; height: min(72vh, 720px); min-height: 420px; overflow: hidden; background: var(--pr-paper); cursor: grab; border-radius: 0 0 var(--pr-radius) var(--pr-radius); touch-action: none; user-select: none; }
+        #chart-area.is-panning { cursor: grabbing; }
+        #chart-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--pr-space-xs); height: 100%; padding: var(--pr-space-lg); text-align: center; font-size: var(--pr-text-sm); color: var(--pr-ink-2); }
+        #chart-placeholder.is-error { color: var(--pr-error); }
+        .oc-canvas { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+        .oc-lines { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+        .oc-lines path { fill: none; stroke: var(--pr-field-edge); stroke-width: 1.5; }
+        .oc-lines path.is-inferred { stroke-dasharray: 5 4; }
+        .oc-card { position: absolute; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: var(--pr-space-sm); align-items: center; box-sizing: border-box; width: 232px; height: 88px; padding: var(--pr-space-sm); border: 1px solid var(--pr-rule); border-radius: var(--pr-radius); background: var(--pr-panel); text-align: left; font: inherit; color: var(--pr-ink); cursor: pointer; transition: border-color var(--pr-dur-micro) var(--pr-ease), box-shadow var(--pr-dur-micro) var(--pr-ease); }
+        .oc-card:hover { border-color: var(--pr-accent); }
+        .oc-card:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 2px; }
+        .oc-card.is-selected { border-color: var(--pr-accent); box-shadow: 0 0 0 3px var(--pr-accent-soft); }
+        .oc-card.is-match { border-color: var(--pr-warn); box-shadow: 0 0 0 3px var(--pr-warn-soft); }
+        .oc-avatar { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: var(--pr-accent-soft); color: var(--pr-accent-deep); font-size: var(--pr-text-sm); font-weight: 800; }
+        .oc-avatar img { width: 100%; height: 100%; object-fit: cover; }
+        .oc-avatar.is-lg { width: 56px; height: 56px; flex: none; font-size: var(--pr-text-md); }
+        .oc-body { display: grid; gap: 1px; min-width: 0; }
+        .oc-name, .oc-role, .oc-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .oc-name { font-size: var(--pr-text-sm); font-weight: 800; }
+        .oc-role { font-size: var(--pr-text-xs); color: var(--pr-ink); }
+        .oc-meta { font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+        .oc-pending { color: var(--pr-warn); font-weight: 700; }
+        .oc-toggle { position: absolute; display: inline-flex; align-items: center; gap: var(--pr-space-2xs); height: 28px; padding: 0 var(--pr-space-sm); border: 1px solid var(--pr-rule); border-radius: var(--pr-pill); background: var(--pr-panel); font: inherit; font-size: var(--pr-text-xs); font-weight: 700; color: var(--pr-ink-2); cursor: pointer; white-space: nowrap; transform: translate(-50%, -50%); transition: border-color var(--pr-dur-micro) var(--pr-ease); }
+        .oc-toggle:hover { border-color: var(--pr-accent); color: var(--pr-accent-deep); }
+        .oc-toggle:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 2px; }
+        .oc-toggle[aria-expanded="false"] { border-color: var(--pr-accent); background: var(--pr-accent-soft); color: var(--pr-accent-deep); }
+        .oc-up { position: absolute; max-width: 232px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
 
-        .emp-chart-tools .pr-field label {
-            display: block;
-            margin-bottom: 4px;
-            font-size: var(--pr-text-xs);
-            font-weight: 600;
-            color: var(--pr-ink-2);
-        }
+        .oc-detail { position: absolute; top: var(--pr-space-sm); right: var(--pr-space-sm); bottom: var(--pr-space-sm); z-index: 3; box-sizing: border-box; width: min(340px, calc(100% - 24px)); overflow: auto; padding: var(--pr-space-md); border: 1px solid var(--pr-rule); border-radius: var(--pr-radius); background: var(--pr-panel); box-shadow: 0 8px 24px var(--pr-shadow-pressed); cursor: auto; user-select: text; }
+        .oc-detail-head { display: flex; gap: var(--pr-space-sm); align-items: flex-start; margin-bottom: var(--pr-space-md); }
+        .oc-detail-head > div { flex: 1; min-width: 0; }
+        .oc-detail-head h3 { margin: 0; font-size: var(--pr-text-md); font-weight: 800; color: var(--pr-ink); overflow-wrap: anywhere; }
+        .oc-detail-head p { margin: 2px 0 0; font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+        .oc-dl { display: grid; gap: var(--pr-space-xs); margin: 0 0 var(--pr-space-md); }
+        .oc-dl dt { font-size: var(--pr-text-xs); font-weight: 700; color: var(--pr-ink-2); }
+        .oc-dl dd { margin: 0; font-size: var(--pr-text-sm); color: var(--pr-ink); overflow-wrap: anywhere; }
+        .oc-dl dd small { display: block; font-size: var(--pr-text-xs); color: var(--pr-ink-2); }
+        .oc-dl dd small.is-warn { color: var(--pr-warn); }
+        .oc-detail h4 { margin: 0 0 var(--pr-space-xs); font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); }
+        .oc-people { display: grid; gap: var(--pr-space-2xs); margin: 0 0 var(--pr-space-md); padding: 0; list-style: none; }
+        .oc-link { display: block; width: 100%; padding: var(--pr-space-2xs) var(--pr-space-xs); border: 0; border-radius: var(--pr-radius-sm); background: none; text-align: left; font: inherit; font-size: var(--pr-text-sm); color: var(--pr-accent-strong); cursor: pointer; }
+        .oc-link:hover { background: var(--pr-accent-soft); }
+        .oc-link:focus-visible { outline: 2px solid var(--pr-focus); outline-offset: 0; }
+        .oc-link small { display: block; color: var(--pr-ink-2); }
 
-        .emp-zoom {
-            display: flex;
-            align-items: center;
-            gap: var(--pr-space-2xs);
-            margin-left: auto;
+        @media (max-width: 64rem) {
+            .oc-zoom { margin-left: 0; }
+            .oc-stats > div { border-right: 0; border-bottom: 1px solid var(--pr-rule); }
         }
-
-        .emp-zoom span {
-            min-width: 44px;
-            text-align: center;
-            font-size: var(--pr-text-xs);
-            font-weight: 700;
-            font-variant-numeric: tabular-nums;
-            color: var(--pr-ink-2);
-        }
-
-        #chart-area {
-            position: relative;
-            height: 600px;
-            overflow: hidden;
-            background: var(--pr-paper);
-            cursor: grab;
-            border-radius: 0 0 var(--pr-radius) var(--pr-radius);
-        }
-
-        #chart-placeholder {
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 100%;
-            padding: var(--pr-space-lg);
-            text-align: center;
-            font-size: var(--pr-text-sm);
-            color: var(--pr-muted);
-        }
-
-        #svg-chart {
-            position: absolute;
-            top: 0;
-            left: 0;
-            transform-origin: 0 0;
+        @media (prefers-reduced-motion: reduce) {
+            .oc-card, .oc-toggle { transition: none; }
         }
 
         /* Profil (show) */
@@ -1336,7 +1348,9 @@
             }
 
             .emp-filters,
-            .emp-chart-tools,
+            .oc-tools,
+            .oc-note,
+            .oc-legend,
             .emp-dl,
             .emp-list li,
             .emp-placement,
@@ -1571,10 +1585,10 @@
                     <div class="pr-panel-head">
                         <div>
                             <h2 class="pr-panel-title" id="emp-chart-title">Bagan organisasi</h2>
-                            <span class="pr-panel-sub">Struktur atasan dan bawahan per lokasi dan departemen. Klik kotak untuk detail.</span>
+                            <span class="pr-panel-sub">Siapa melapor ke siapa, per lokasi dan departemen. Klik kartu untuk detail, klik jumlah bawahan untuk membuka atau menutup cabang. Geser untuk berpindah, scroll untuk zoom.</span>
                         </div>
                     </div>
-                    <div class="emp-chart-tools">
+                    <div class="oc-tools">
                         <div class="pr-field">
                             <label for="sel-store">Lokasi</label>
                             <select id="sel-store" class="emp-select js-s2">
@@ -1593,20 +1607,34 @@
                                 @endforeach
                             </select>
                         </div>
-                        <button type="button" id="btn-load" class="pr-btn pr-btn-primary"><i class="fas fa-sitemap" aria-hidden="true"></i> Tampilkan bagan</button>
-                        <button type="button" id="btn-toggle-lines" class="pr-btn">Sembunyikan garis</button>
-                        <button type="button" id="btn-bagan-reset" class="pr-btn">Reset</button>
-                        <div class="emp-zoom" role="group" aria-label="Zoom bagan">
-                            <button type="button" id="btn-zoom-out" class="act-btn" title="Perkecil"><i class="fas fa-minus" aria-hidden="true"></i><span class="sr-only">Perkecil</span></button>
-                            <span id="zoom-label">100%</span>
-                            <button type="button" id="btn-zoom-in" class="act-btn" title="Perbesar"><i class="fas fa-plus" aria-hidden="true"></i><span class="sr-only">Perbesar</span></button>
-                            <button type="button" id="btn-fit" class="pr-btn pr-btn-sm">Muat layar</button>
-                            <button type="button" id="btn-reset-zoom" class="pr-btn pr-btn-sm">100%</button>
+                        <div class="oc-actions">
+                            <button type="button" id="btn-load" class="pr-btn pr-btn-primary"><i class="fas fa-sitemap" aria-hidden="true"></i> Tampilkan bagan</button>
+                            <button type="button" id="btn-bagan-reset" class="pr-btn">Reset</button>
                         </div>
+                        <div class="pr-field oc-search">
+                            <label for="oc-search">Cari di bagan</label>
+                            <input type="search" id="oc-search" placeholder="Nama, NIP, atau jabatan" autocomplete="off" disabled aria-describedby="oc-note">
+                        </div>
+                        <div class="oc-zoom" role="group" aria-label="Tampilan bagan">
+                            <button type="button" id="btn-expand" class="pr-btn pr-btn-sm" disabled>Buka semua</button>
+                            <button type="button" id="btn-zoom-out" class="act-btn" title="Perkecil" disabled><i class="fas fa-minus" aria-hidden="true"></i><span class="sr-only">Perkecil</span></button>
+                            <output id="zoom-label" aria-live="polite">100%</output>
+                            <button type="button" id="btn-zoom-in" class="act-btn" title="Perbesar" disabled><i class="fas fa-plus" aria-hidden="true"></i><span class="sr-only">Perbesar</span></button>
+                            <button type="button" id="btn-fit" class="pr-btn pr-btn-sm" disabled>Muat layar</button>
+                        </div>
+                    </div>
+                    <p class="oc-note" id="oc-note" role="status"></p>
+                    <dl class="oc-stats" id="oc-stats" hidden></dl>
+                    <div class="oc-legend" id="oc-legend" hidden>
+                        <span><span class="oc-swatch" aria-hidden="true"></span> Atasan diatur di data karyawan</span>
+                        <span><span class="oc-swatch is-inferred" aria-hidden="true"></span> Atasan belum diatur, ditebak dari grading, lokasi, dan departemen</span>
                     </div>
                     <div id="chart-area">
                         <div id="chart-placeholder">Pilih lokasi dan departemen, lalu klik Tampilkan bagan.</div>
-                        <svg id="svg-chart" style="display:none"></svg>
+                        <div class="oc-canvas" id="oc-canvas" hidden>
+                            <svg class="oc-lines" id="oc-lines" aria-hidden="true"></svg>
+                        </div>
+                        <aside class="oc-detail" id="oc-detail" aria-label="Detail karyawan" hidden></aside>
                     </div>
                 </section>
 
@@ -1804,428 +1832,398 @@
     @if (auth()->user()->can('ManageEmployee'))
         {{-- Bagan organisasi --}}
     <script>
-
-        const BAGAN_URL = '{{ route('employee.bagan') }}';
-
-        let scale = 1,
-            panX = 0,
-            panY = 0;
-        let isPanning = false,
-            startX = 0,
-            startY = 0,
-            startPanX = 0,
-            startPanY = 0;
-        let totalW = 0,
-            totalH = 0;
-        let linesVisible = true; // ← state garis
-
-        function applyTransform() {
-            const svg = document.getElementById('svg-chart');
-            svg.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
-            document.getElementById('zoom-label').textContent = Math.round(scale * 100) + '%';
-        }
-
-        function fitToScreen() {
+        (function() {
+            const BAGAN_URL = @json(route('employee.bagan'));
+            const W = 232, H = 88, H_GAP = 24, V_GAP = 64, STACK_GAP = 14, INDENT = 32, PAD = 48;
             const area = document.getElementById('chart-area');
-            const areaW = area.clientWidth - 32;
-            const areaH = area.clientHeight - 32;
-            if (!totalW || !totalH) return;
-            scale = Math.min(areaW / totalW, areaH / totalH, 1);
-            panX = (areaW - totalW * scale) / 2 + 16;
-            panY = 16;
-            applyTransform();
-        }
-
-        document.getElementById('btn-zoom-in').addEventListener('click', () => {
-            scale = Math.min(scale + 0.1, 3);
-            applyTransform();
-        });
-        document.getElementById('btn-zoom-out').addEventListener('click', () => {
-            scale = Math.max(scale - 0.1, 0.1);
-            applyTransform();
-        });
-        document.getElementById('btn-fit').addEventListener('click', fitToScreen);
-        document.getElementById('btn-reset-zoom').addEventListener('click', () => {
-            scale = 1;
-            panX = 0;
-            panY = 0;
-            applyTransform();
-        });
-
-        // ← Toggle garis
-        document.getElementById('btn-toggle-lines').addEventListener('click', function() {
-            linesVisible = !linesVisible;
-            document.querySelectorAll('.connector-line').forEach(path => {
-                path.style.display = linesVisible ? '' : 'none';
-            });
-            this.textContent = linesVisible ? 'Sembunyikan garis' : 'Tampilkan garis';
-        });
-
-        document.getElementById('chart-area').addEventListener('wheel', function(e) {
-            e.preventDefault();
-            const delta = e.deltaY > 0 ? -0.08 : 0.08;
-            const newScale = Math.min(Math.max(scale + delta, 0.1), 3);
-            const rect = this.getBoundingClientRect();
-            const mouseX = e.clientX - rect.left;
-            const mouseY = e.clientY - rect.top;
-            panX = mouseX - (mouseX - panX) * (newScale / scale);
-            panY = mouseY - (mouseY - panY) * (newScale / scale);
-            scale = newScale;
-            applyTransform();
-        }, {
-            passive: false
-        });
-
-        const chartArea = document.getElementById('chart-area');
-        chartArea.addEventListener('mousedown', function(e) {
-            if (e.target.closest('svg')) {
-                isPanning = true;
-                startX = e.clientX;
-                startY = e.clientY;
-                startPanX = panX;
-                startPanY = panY;
-                this.style.cursor = 'grabbing';
-            }
-        });
-        document.addEventListener('mousemove', function(e) {
-            if (!isPanning) return;
-            panX = startPanX + (e.clientX - startX);
-            panY = startPanY + (e.clientY - startY);
-            applyTransform();
-        });
-        document.addEventListener('mouseup', function() {
-            isPanning = false;
-            chartArea.style.cursor = 'grab';
-        });
-        chartArea.addEventListener('touchstart', function(e) {
-            if (e.touches.length === 1) {
-                isPanning = true;
-                startX = e.touches[0].clientX;
-                startY = e.touches[0].clientY;
-                startPanX = panX;
-                startPanY = panY;
-            }
-        }, {
-            passive: true
-        });
-        chartArea.addEventListener('touchmove', function(e) {
-            if (!isPanning || e.touches.length !== 1) return;
-            panX = startPanX + (e.touches[0].clientX - startX);
-            panY = startPanY + (e.touches[0].clientY - startY);
-            applyTransform();
-        }, {
-            passive: true
-        });
-        chartArea.addEventListener('touchend', () => {
-            isPanning = false;
-        });
-
-        function gradingColor(level) {
-            if (level <= 1) return {
-                fill: '#EEEDFE',
-                stroke: '#534AB7',
-                text: '#3C3489'
-            };
-            if (level <= 2) return {
-                fill: '#E1F5EE',
-                stroke: '#1D9E75',
-                text: '#085041'
-            };
-            if (level <= 3) return {
-                fill: '#FAECE7',
-                stroke: '#D85A30',
-                text: '#712B13'
-            };
-            if (level <= 4) return {
-                fill: '#E0F7FA',
-                stroke: '#00ACC1',
-                text: '#006064'
-            };
-            if (level <= 5) return {
-                fill: '#FFF3E0',
-                stroke: '#FB8C00',
-                text: '#E65100'
-            };
-            if (level <= 6) return {
-                fill: '#FFF8E1',
-                stroke: '#FBC02D',
-                text: '#F57F17'
-            };
-            if (level <= 7) return {
-                fill: '#FFFDE7',
-                stroke: '#C0CA33',
-                text: '#827717'
-            };
-            if (level <= 8) return {
-                fill: '#F1F8E9',
-                stroke: '#7CB342',
-                text: '#33691E'
-            };
-            if (level <= 9) return {
-                fill: '#EDE7F6',
-                stroke: '#673AB7',
-                text: '#311B92'
-            };
-            if (level <= 10) return {
-                fill: '#F3E5F5',
-                stroke: '#8E24AA',
-                text: '#4A148C'
-            };
-            if (level <= 11) return {
-                fill: '#FCE4EC',
-                stroke: '#D81B60',
-                text: '#880E4F'
-            };
-            return {
-                fill: '#F1EFE8',
-                stroke: '#888780',
-                text: '#444441'
-            };
-        }
-
-        function initials(name) {
-            return String(name || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-        }
-
-        function truncate(str, max) {
-            return str.length > max ? str.substring(0, max - 1) + '…' : str;
-        }
-
-        function showDetail(node) {
-            const esc = v => String(v ?? '-').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-            Swal.fire({
-                title: esc(node.name),
-                html: `<dl style="text-align:left;margin:0;font-size:.875rem;line-height:1.7">
-                    <dt>Perusahaan</dt><dd>${esc(node.company_name)}</dd>
-                    <dt>Grading</dt><dd>${esc(node.grading)}</dd>
-                    <dt>Jabatan</dt><dd>${esc(node.all_positions)}</dd>
-                    <dt>Lokasi</dt><dd>${esc(node.all_stores)}</dd>
-                    <dt>Departemen</dt><dd>${esc(node.all_departments)}</dd>
-                </dl>`,
-                confirmButtonText: 'Tutup',
-                confirmButtonColor: '#4f46e5',
-            });
-        }
-
-        function drawEmpty(message) {
-            const svg = document.getElementById('svg-chart');
+            const canvas = document.getElementById('oc-canvas');
+            const lines = document.getElementById('oc-lines');
             const placeholder = document.getElementById('chart-placeholder');
-            svg.style.display = 'none';
-            placeholder.classList.remove('d-none');
-            placeholder.classList.add('d-flex');
-            placeholder.textContent = message;
-        }
+            const detail = document.getElementById('oc-detail');
+            const stats = document.getElementById('oc-stats');
+            const legend = document.getElementById('oc-legend');
+            const note = document.getElementById('oc-note');
+            const search = document.getElementById('oc-search');
+            const btnLoad = document.getElementById('btn-load');
+            const btnExpand = document.getElementById('btn-expand');
+            const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const initials = name => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+            const fmtDate = d => d ? new Date(d + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+            const num = n => Number(n).toLocaleString('id-ID');
 
-        function drawChart(nodes) {
-            const placeholder = document.getElementById('chart-placeholder');
-            const svg = document.getElementById('svg-chart');
-            placeholder.classList.remove('d-flex');
-            placeholder.classList.add('d-none');
-            svg.style.display = 'block';
-            svg.innerHTML = '';
+            let nodes = [], byId = {}, kids = {}, roots = [], totals = {}, depthOf = {};
+            let collapsed = new Set(), pos = {}, widths = {}, stacked = {}, size = { w: 0, h: 0 };
+            let selected = null, matches = [], matchIdx = 0, totalActive = 0, filtered = false, loaded = false;
+            let scale = 1, panX = 0, panY = 0;
 
-            const nodeW = 180,
-                nodeH = 76,
-                hGap = 28,
-                vGap = 64;
-
-            const byLevel = {};
-            nodes.forEach(n => {
-                if (!byLevel[n.grading_level]) byLevel[n.grading_level] = [];
-                byLevel[n.grading_level].push(n);
-            });
-            const levels = Object.keys(byLevel).map(Number).sort((a, b) => a - b);
-            const maxInRow = Math.max(...levels.map(l => byLevel[l].length));
-            totalW = Math.max(700, maxInRow * (nodeW + hGap) + hGap * 2);
-            totalH = levels.length * (nodeH + vGap) + vGap + 20;
-
-            svg.setAttribute('width', totalW);
-            svg.setAttribute('height', totalH);
-
-            const posMap = {};
-            levels.forEach((level, li) => {
-                const row = byLevel[level];
-                const rowW = row.length * nodeW + (row.length - 1) * hGap;
-                const startX = (totalW - rowW) / 2;
-                const y = vGap + li * (nodeH + vGap);
-                row.forEach((node, ni) => {
-                    const x = startX + ni * (nodeW + hGap);
-                    posMap[node.id] = {
-                        x,
-                        y,
-                        cx: x + nodeW / 2,
-                        cy: y + nodeH / 2
-                    };
+            // ── Data → pohon ──
+            function build(data) {
+                nodes = data;
+                byId = Object.fromEntries(nodes.map(n => [n.id, n]));
+                nodes.forEach(n => { n._parent = n.atasan_id && byId[n.atasan_id] ? n.atasan_id : null; });
+                // Data atasan yang melingkar (A atasan B, B atasan A) diputus supaya semua karyawan tetap tampil
+                nodes.forEach(n => {
+                    const seen = new Set([n.id]);
+                    for (let p = n._parent; p; p = byId[p]._parent) {
+                        if (seen.has(p)) { n._parent = null; break; }
+                        seen.add(p);
+                    }
                 });
-            });
+                kids = {};
+                nodes.forEach(n => { if (n._parent) (kids[n._parent] ||= []).push(n.id); });
+                const order = (a, b) => (byId[a].grading_level - byId[b].grading_level) || byId[a].name.localeCompare(byId[b].name, 'id');
+                Object.values(kids).forEach(list => list.sort(order));
+                totals = {};
+                const count = id => totals[id] ??= (kids[id] || []).reduce((s, c) => s + 1 + count(c), 0);
+                nodes.forEach(n => count(n.id));
+                roots = nodes.filter(n => !n._parent).map(n => n.id).sort((a, b) => (totals[b] - totals[a]) || order(a, b));
+                depthOf = {};
+                const walk = (id, d) => { depthOf[id] = d; (kids[id] || []).forEach(c => walk(c, d + 1)); };
+                roots.forEach(r => walk(r, 0));
+                // Bagan besar: tampilkan 3 tingkat dulu, cabang lain dibuka sesuai kebutuhan
+                collapsed = new Set(nodes.length > 40 ? nodes.filter(n => kids[n.id] && depthOf[n.id] >= 2).map(n => n.id) : []);
+            }
 
-            const ns = 'http://www.w3.org/2000/svg';
-            const defs = document.createElementNS(ns, 'defs');
-            const marker = document.createElementNS(ns, 'marker');
-            marker.setAttribute('id', 'arrow');
-            marker.setAttribute('markerWidth', '6');
-            marker.setAttribute('markerHeight', '6');
-            marker.setAttribute('refX', '5');
-            marker.setAttribute('refY', '3');
-            marker.setAttribute('orient', 'auto');
-            const mpath = document.createElementNS(ns, 'path');
-            mpath.setAttribute('d', 'M0,0 L0,6 L6,3 z');
-            mpath.setAttribute('fill', '#B4B2A9');
-            marker.appendChild(mpath);
-            defs.appendChild(marker);
-            svg.appendChild(defs);
-
-            // ← Gambar garis dengan class connector-line
-            nodes.forEach(node => {
-                if (!node.atasan_id || !posMap[node.atasan_id]) return;
-                const from = posMap[node.atasan_id];
-                const to = posMap[node.id];
-                const midY = from.y + nodeH + (to.y - from.y - nodeH) / 2;
-                const path = document.createElementNS(ns, 'path');
-                path.setAttribute('d',
-                    `M${from.cx},${from.y + nodeH} L${from.cx},${midY} L${to.cx},${midY} L${to.cx},${to.y}`);
-                path.setAttribute('stroke', '#B4B2A9');
-                path.setAttribute('stroke-width', '1.5');
-                path.setAttribute('fill', 'none');
-                path.setAttribute('marker-end', 'url(#arrow)');
-                path.setAttribute('class', 'connector-line'); // ← tambah class
-                if (!linesVisible) path.style.display = 'none'; // ← pertahankan state
-                svg.appendChild(path);
-            });
-
-            // ← Gambar node dengan satu click handler di g
-            nodes.forEach(node => {
-                const pos = posMap[node.id];
-                const c = gradingColor(node.grading_level);
-                const g = document.createElementNS(ns, 'g');
-                g.style.cursor = 'pointer';
-                g.addEventListener('click', () => showDetail(node)); // ← satu click handler saja
-
-                const rect = document.createElementNS(ns, 'rect');
-                rect.setAttribute('x', pos.x);
-                rect.setAttribute('y', pos.y);
-                rect.setAttribute('width', nodeW);
-                rect.setAttribute('height', nodeH);
-                rect.setAttribute('rx', 8);
-                rect.setAttribute('fill', c.fill);
-                rect.setAttribute('stroke', c.stroke);
-                rect.setAttribute('stroke-width', '1');
-                g.appendChild(rect);
-
-                const avatarCx = pos.x + 28;
-                const avatarCy = pos.y + nodeH / 2;
-                const circle = document.createElementNS(ns, 'circle');
-                circle.setAttribute('cx', avatarCx);
-                circle.setAttribute('cy', avatarCy);
-                circle.setAttribute('r', 20);
-                circle.setAttribute('fill', c.stroke);
-                g.appendChild(circle);
-
-                if (node.photo) {
-                    const clipId = 'clip-' + node.id;
-                    const clipPath = document.createElementNS(ns, 'clipPath');
-                    clipPath.setAttribute('id', clipId);
-                    const clipCircle = document.createElementNS(ns, 'circle');
-                    clipCircle.setAttribute('cx', avatarCx);
-                    clipCircle.setAttribute('cy', avatarCy);
-                    clipCircle.setAttribute('r', 20);
-                    clipPath.appendChild(clipCircle);
-                    defs.appendChild(clipPath);
-                    const img = document.createElementNS(ns, 'image');
-                    img.setAttribute('href', node.photo);
-                    img.setAttribute('x', avatarCx - 20);
-                    img.setAttribute('y', avatarCy - 20);
-                    img.setAttribute('width', 40);
-                    img.setAttribute('height', 40);
-                    img.setAttribute('clip-path', `url(#${clipId})`);
-                    g.appendChild(img);
-                } else {
-                    const avatarText = document.createElementNS(ns, 'text');
-                    avatarText.setAttribute('x', avatarCx);
-                    avatarText.setAttribute('y', avatarCy + 5);
-                    avatarText.setAttribute('text-anchor', 'middle');
-                    avatarText.setAttribute('font-size', '12');
-                    avatarText.setAttribute('font-weight', '500');
-                    avatarText.setAttribute('fill', '#fff');
-                    avatarText.textContent = initials(node.name);
-                    g.appendChild(avatarText);
+            // ── Tata letak ──
+            const visibleKids = id => collapsed.has(id) ? [] : (kids[id] || []);
+            function measure(id) {
+                const k = visibleKids(id);
+                k.forEach(measure);
+                // Semua bawahan tanpa bawahan lagi: ditumpuk ke bawah supaya bagan tidak melebar
+                stacked[id] = k.length > 1 && k.every(c => !visibleKids(c).length);
+                if (!k.length) return widths[id] = W;
+                if (stacked[id]) return widths[id] = W + INDENT;
+                return widths[id] = Math.max(W, k.reduce((s, c) => s + widths[c], 0) + H_GAP * (k.length - 1));
+            }
+            function place(id, left, top) {
+                const k = visibleKids(id);
+                if (!k.length) { pos[id] = { x: left + (widths[id] - W) / 2, y: top }; return top + H; }
+                if (stacked[id]) {
+                    pos[id] = { x: left, y: top };
+                    let y = top + H + V_GAP / 2, bottom = y;
+                    k.forEach(c => { pos[c] = { x: left + INDENT, y }; bottom = y + H; y += H + STACK_GAP; });
+                    return bottom;
                 }
+                let x = left, bottom = top + H;
+                k.forEach(c => { bottom = Math.max(bottom, place(c, x, top + H + V_GAP)); x += widths[c] + H_GAP; });
+                pos[id] = { x: (pos[k[0]].x + pos[k[k.length - 1]].x) / 2, y: top };
+                return bottom;
+            }
+            function layout() {
+                pos = {}; widths = {}; stacked = {};
+                let x = PAD, bottom = 0;
+                roots.forEach(r => { measure(r); bottom = Math.max(bottom, place(r, x, PAD)); x += widths[r] + H_GAP * 2; });
+                size = { w: Math.max(x - H_GAP * 2 + PAD, 400), h: bottom + PAD };
+            }
 
-                const nameText = document.createElementNS(ns, 'text');
-                nameText.setAttribute('x', pos.x + 56);
-                nameText.setAttribute('y', pos.y + 24);
-                nameText.setAttribute('font-size', '12');
-                nameText.setAttribute('font-weight', '500');
-                nameText.setAttribute('fill', c.text);
-                nameText.textContent = truncate(node.name, 20);
-                g.appendChild(nameText);
+            // ── Gambar ──
+            function edgePath(p, c, isStack) {
+                const a = pos[p], b = pos[c];
+                if (isStack) {
+                    const sx = a.x + INDENT / 2, cy = b.y + H / 2;
+                    return `M${sx},${a.y + H} L${sx},${cy} L${b.x},${cy}`;
+                }
+                const mid = a.y + H + V_GAP / 2;
+                return `M${a.x + W / 2},${a.y + H} L${a.x + W / 2},${mid} L${b.x + W / 2},${mid} L${b.x + W / 2},${b.y}`;
+            }
+            function render() {
+                layout();
+                canvas.querySelectorAll('.oc-card, .oc-toggle, .oc-up').forEach(el => el.remove());
+                lines.setAttribute('width', size.w);
+                lines.setAttribute('height', size.h);
+                canvas.style.width = size.w + 'px';
+                canvas.style.height = size.h + 'px';
 
-                const posText = document.createElementNS(ns, 'text');
-                posText.setAttribute('x', pos.x + 56);
-                posText.setAttribute('y', pos.y + 42);
-                posText.setAttribute('font-size', '11');
-                posText.setAttribute('fill', c.stroke);
-                posText.textContent = truncate(node.position, 22);
-                g.appendChild(posText);
+                let paths = '';
+                const matchSet = new Set(matches);
+                const html = [];
+                Object.keys(pos).forEach(id => {
+                    const n = byId[id], p = pos[id];
+                    visibleKids(id).forEach(c => {
+                        paths += `<path d="${edgePath(id, c, stacked[id])}"${byId[c].atasan_source === 'inferred' ? ' class="is-inferred"' : ''}></path>`;
+                    });
+                    const meta = [n.grading, n.department || n.store].filter(Boolean).join(', ');
+                    html.push(`<button type="button" class="oc-card${id === selected ? ' is-selected' : ''}${matchSet.has(id) ? ' is-match' : ''}" data-id="${esc(id)}" style="left:${p.x}px;top:${p.y}px"
+                        aria-label="${esc(n.name)}, ${esc(n.position)}${kids[id] ? `, ${kids[id].length} bawahan langsung` : ''}">
+                        <span class="oc-avatar">${n.photo ? `<img src="${esc(n.photo)}" alt="" loading="lazy">` : esc(initials(n.name))}</span>
+                        <span class="oc-body">
+                            <span class="oc-name">${esc(n.name)}</span>
+                            <span class="oc-role">${esc(n.position)}</span>
+                            <span class="oc-meta">${n.status === 'Pending' ? '<span class="oc-pending">Pending</span>, ' : ''}${esc(meta)}</span>
+                        </span>
+                    </button>`);
+                    if (kids[id]) {
+                        const open = !collapsed.has(id), direct = kids[id].length, all = totals[id];
+                        html.push(`<button type="button" class="oc-toggle" data-toggle="${esc(id)}" aria-expanded="${open}" style="left:${p.x + W / 2}px;top:${p.y + H}px"
+                            aria-label="${open ? 'Tutup' : 'Buka'} ${direct} bawahan ${esc(n.name)}">
+                            <i class="fas fa-${open ? 'chevron-up' : 'chevron-down'}" aria-hidden="true"></i> ${direct} bawahan${all > direct ? `, ${num(all)} total` : ''}</button>`);
+                    }
+                    if (!n._parent && n.atasan_id) {
+                        html.push(`<span class="oc-up" style="left:${p.x}px;top:${p.y - 22}px" title="${esc(n.atasan_name)}">Atasan: ${esc(n.atasan_name)} (di luar filter)</span>`);
+                    }
+                });
+                lines.innerHTML = paths;
+                canvas.insertAdjacentHTML('beforeend', html.join(''));
+                const allOpen = !collapsed.size;
+                btnExpand.textContent = allOpen ? 'Ringkas' : 'Buka semua';
+            }
 
-                const gradText = document.createElementNS(ns, 'text');
-                gradText.setAttribute('x', pos.x + 56);
-                gradText.setAttribute('y', pos.y + 58);
-                gradText.setAttribute('font-size', '10');
-                gradText.setAttribute('fill', c.text);
-                gradText.setAttribute('opacity', '0.7');
-                gradText.textContent = node.grading;
-                g.appendChild(gradText);
+            function renderStats() {
+                const leaders = nodes.filter(n => kids[n.id]).length;
+                const inferred = nodes.filter(n => n.atasan_source === 'inferred').length;
+                const outside = nodes.filter(n => !n._parent && n.atasan_id).length;
+                const levels = Math.max(0, ...Object.values(depthOf)) + 1;
+                const cell = (label, value, sub, warn) => `<div class="${warn ? 'is-warn' : ''}"><dt>${label}</dt><dd>${value}<small>${sub}</small></dd></div>`;
+                stats.innerHTML = cell('Karyawan', num(nodes.length), filtered ? `dari ${num(totalActive)} karyawan aktif` : 'aktif dan pending')
+                    + cell('Pimpinan', num(leaders), 'punya bawahan langsung')
+                    + cell('Tingkat struktur', num(levels), 'dari puncak sampai paling bawah')
+                    + cell('Atasan belum diatur', num(inferred), inferred ? 'garis putus-putus; lengkapi di data karyawan' : 'semua atasan sudah diatur', inferred > 0)
+                    + (filtered ? cell('Atasan di luar filter', num(outside), 'ditulis di atas kartunya') : '');
+                stats.hidden = false;
+                legend.hidden = false;
+            }
 
-                svg.appendChild(g);
+            // ── Zoom & geser ──
+            function apply() {
+                canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+                document.getElementById('zoom-label').textContent = Math.round(scale * 100) + '%';
+            }
+            function zoomAt(next, cx, cy) {
+                userMoved = true;
+                next = Math.min(Math.max(next, 0.2), 2);
+                panX = cx - (cx - panX) * (next / scale);
+                panY = cy - (cy - panY) * (next / scale);
+                scale = next;
+                apply();
+            }
+            let userMoved = false;
+            // Tampilan awal: seluruh bagan kalau masih terbaca, kalau tidak mulai dari puncak struktur
+            function initialView() {
+                userMoved = false;
+                fit();
+                if (scale < 0.75) {
+                    scale = 0.85;
+                    const aw = area.clientWidth - (detail.hidden ? 0 : detail.offsetWidth + 16);
+                    const top = pos[roots[0]];
+                    panX = aw / 2 - (top.x + W / 2) * scale;
+                    panY = 16;
+                    apply();
+                }
+            }
+            let resizeTimer = null;
+            window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (loaded && !userMoved) initialView(); }, 200); });
+
+            function fit() {
+                const aw = area.clientWidth - (detail.hidden ? 0 : detail.offsetWidth + 16), ah = area.clientHeight;
+                scale = Math.min(Math.max(Math.min(aw / size.w, ah / size.h), 0.2), 1);
+                panX = Math.max((aw - size.w * scale) / 2, 0);
+                panY = 0;
+                apply();
+            }
+            function centerOn(id) {
+                const p = pos[id];
+                if (!p) return;
+                userMoved = true;
+                const aw = area.clientWidth - (detail.hidden ? 0 : detail.offsetWidth + 16);
+                if (scale < 0.7) scale = 0.85;
+                panX = aw / 2 - (p.x + W / 2) * scale;
+                panY = area.clientHeight / 3 - (p.y + H / 2) * scale;
+                apply();
+            }
+            document.getElementById('btn-zoom-in').addEventListener('click', () => zoomAt(scale + 0.1, area.clientWidth / 2, area.clientHeight / 2));
+            document.getElementById('btn-zoom-out').addEventListener('click', () => zoomAt(scale - 0.1, area.clientWidth / 2, area.clientHeight / 2));
+            document.getElementById('btn-fit').addEventListener('click', fit);
+            area.addEventListener('wheel', e => {
+                if (!loaded || e.target.closest('.oc-detail')) return;
+                e.preventDefault();
+                const r = area.getBoundingClientRect();
+                zoomAt(scale * (e.deltaY > 0 ? 0.9 : 1.1), e.clientX - r.left, e.clientY - r.top);
+            }, { passive: false });
+
+            let drag = null;
+            area.addEventListener('pointerdown', e => {
+                if (!loaded || e.button !== 0 || e.target.closest('.oc-detail')) return;
+                drag = { x: e.clientX, y: e.clientY, px: panX, py: panY, moved: false, id: e.pointerId };
+            });
+            area.addEventListener('pointermove', e => {
+                if (!drag) return;
+                const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+                if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+                if (!drag.moved) { drag.moved = true; area.setPointerCapture(drag.id); area.classList.add('is-panning'); }
+                panX = drag.px + dx; panY = drag.py + dy;
+                userMoved = true;
+                apply();
+            });
+            const endDrag = () => {
+                if (drag?.moved) area.addEventListener('click', ev => ev.stopPropagation(), { capture: true, once: true });
+                drag = null;
+                area.classList.remove('is-panning');
+            };
+            area.addEventListener('pointerup', endDrag);
+            area.addEventListener('pointercancel', endDrag);
+
+            // ── Buka / tutup cabang, pilih karyawan ──
+            function toggle(id) {
+                userMoved = true;
+                const before = pos[id];
+                collapsed.has(id) ? collapsed.delete(id) : collapsed.add(id);
+                render();
+                // Kartu yang diklik tetap di tempatnya di layar
+                panX += (before.x - pos[id].x) * scale;
+                panY += (before.y - pos[id].y) * scale;
+                apply();
+            }
+            function reveal(id) {
+                for (let p = byId[id]?._parent; p; p = byId[p]._parent) collapsed.delete(p);
+            }
+            function focusNode(id, openDetail = true) {
+                reveal(id);
+                if (openDetail) selected = id;
+                render();
+                if (openDetail) showDetail(id);
+                centerOn(id);
+                canvas.querySelector(`.oc-card[data-id="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
+            }
+            canvas.addEventListener('click', e => {
+                const t = e.target.closest('[data-toggle]');
+                if (t) return toggle(t.dataset.toggle);
+                const card = e.target.closest('.oc-card');
+                if (card) {
+                    selected = card.dataset.id;
+                    canvas.querySelectorAll('.oc-card.is-selected').forEach(c => c.classList.remove('is-selected'));
+                    card.classList.add('is-selected');
+                    showDetail(selected);
+                }
             });
 
-            setTimeout(fitToScreen, 50);
-        }
+            function showDetail(id) {
+                const n = byId[id];
+                const direct = kids[id] || [];
+                const boss = n.atasan_id ? (byId[n.atasan_id]
+                    ? `<button type="button" class="oc-link" data-focus="${esc(n.atasan_id)}">${esc(n.atasan_name)}<small>${esc(byId[n.atasan_id].position)}</small></button>`
+                    : `${esc(n.atasan_name)}<small>Di luar lokasi / departemen yang dipilih</small>`) : 'Tidak ada (puncak struktur)';
+                const source = n.atasan_source === 'inferred'
+                    ? '<small class="is-warn">Belum diatur di data karyawan; ditebak dari grading, lokasi, dan departemen.</small>'
+                    : (n.atasan_source === 'manual' ? '<small>Diatur di data karyawan.</small>' : '');
+                detail.innerHTML = `
+                    <div class="oc-detail-head">
+                        <span class="oc-avatar is-lg">${n.photo ? `<img src="${esc(n.photo)}" alt="">` : esc(initials(n.name))}</span>
+                        <div><h3>${esc(n.name)}</h3><p>NIP ${esc(n.nip || '-')}${n.status === 'Pending' ? ', status Pending' : ''}</p></div>
+                        <button type="button" class="act-btn" data-close title="Tutup"><i class="fas fa-xmark" aria-hidden="true"></i><span class="sr-only">Tutup detail</span></button>
+                    </div>
+                    <dl class="oc-dl">
+                        <div><dt>Jabatan</dt><dd>${esc(n.all_positions || n.position)}</dd></div>
+                        <div><dt>Grading</dt><dd>${esc(n.grading)}</dd></div>
+                        <div><dt>Departemen</dt><dd>${esc(n.all_departments || '-')}</dd></div>
+                        <div><dt>Lokasi</dt><dd>${esc(n.all_stores || '-')}</dd></div>
+                        <div><dt>Perusahaan</dt><dd>${esc(n.company_name || '-')}</dd></div>
+                        <div><dt>Bergabung</dt><dd>${fmtDate(n.join_date)}</dd></div>
+                        <div><dt>Atasan</dt><dd>${boss}${source}</dd></div>
+                    </dl>
+                    <h4>Bawahan langsung (${direct.length})${totals[id] > direct.length ? `, ${num(totals[id])} orang di bawahnya` : ''}</h4>
+                    ${direct.length ? `<ul class="oc-people">${direct.map(c => `<li><button type="button" class="oc-link" data-focus="${esc(c)}">${esc(byId[c].name)}<small>${esc(byId[c].position)}${kids[c] ? `, ${kids[c].length} bawahan` : ''}</small></button></li>`).join('')}</ul>` : '<p class="oc-meta" style="margin:0 0 var(--pr-space-md)">Tidak punya bawahan di bagan ini.</p>'}
+                    ${n.url ? `<a href="${esc(n.url)}" class="pr-btn pr-btn-sm pr-btn-primary"><i class="fas fa-user" aria-hidden="true"></i> Buka data karyawan</a>` : ''}`;
+                detail.hidden = false;
+            }
+            function closeDetail() {
+                detail.hidden = true;
+                const card = selected && canvas.querySelector(`.oc-card[data-id="${CSS.escape(selected)}"]`);
+                selected = null;
+                canvas.querySelectorAll('.oc-card.is-selected').forEach(c => c.classList.remove('is-selected'));
+                card?.focus({ preventScroll: true });
+            }
+            detail.addEventListener('click', e => {
+                if (e.target.closest('[data-close]')) return closeDetail();
+                const f = e.target.closest('[data-focus]');
+                if (f) focusNode(f.dataset.focus);
+            });
+            document.addEventListener('keydown', e => { if (e.key === 'Escape' && !detail.hidden) closeDetail(); });
 
-        document.getElementById('btn-load').addEventListener('click', function() {
-            const storeId = $('#sel-store').val();
-            const deptId = $('#sel-dept').val();
-            const btn = this;
-            btn.disabled = true;
-            btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Memuat';
+            btnExpand.addEventListener('click', () => {
+                collapsed = collapsed.size ? new Set() : new Set(nodes.filter(n => kids[n.id] && depthOf[n.id] >= 2).map(n => n.id));
+                render();
+                initialView();
+            });
 
-            fetch(`${BAGAN_URL}?store_id=${storeId}&department_id=${deptId}`)
-                .then(res => res.json())
-                .then(data => {
-                    if (data.error) {
-                        drawEmpty('Error: ' + data.error);
-                        return;
-                    }
-                    if (!data.nodes || !data.nodes.length) {
-                        drawEmpty('Tidak ada karyawan di lokasi dan departemen ini.');
-                    } else {
-                        drawChart(data.nodes);
-                    }
-                })
-                .catch(err => {
-                    drawEmpty('Gagal memuat data: ' + err.message);
-                })
-                .finally(() => {
-                    btn.disabled = false;
-                    btn.innerHTML = '<i class="fas fa-sitemap" aria-hidden="true"></i> Tampilkan bagan';
-                });
-        });
+            // ── Cari ──
+            let searchTimer = null;
+            function runSearch(step = false) {
+                const q = search.value.trim().toLowerCase();
+                if (!q) { matches = []; note.textContent = ''; render(); return; }
+                if (!step) {
+                    matches = nodes.filter(n => [n.name, n.nip, n.position, n.all_positions].some(v => String(v || '').toLowerCase().includes(q)))
+                        .sort((a, b) => a.grading_level - b.grading_level).map(n => n.id);
+                    matchIdx = 0;
+                } else if (matches.length) {
+                    matchIdx = (matchIdx + 1) % matches.length;
+                }
+                if (!matches.length) { note.textContent = `Tidak ada yang cocok dengan "${search.value.trim()}" di bagan ini.`; render(); return; }
+                matches.forEach(reveal);
+                render();
+                centerOn(matches[matchIdx]);
+                note.textContent = matches.length > 1
+                    ? `${matches.length} cocok, menampilkan ke-${matchIdx + 1}. Tekan Enter untuk berikutnya.`
+                    : '1 cocok.';
+            }
+            search.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => runSearch(false), 250); });
+            search.addEventListener('keydown', e => {
+                if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); matches.length && search.value.trim() ? runSearch(true) : runSearch(false); }
+                if (e.key === 'Escape') { search.value = ''; runSearch(false); }
+            });
 
-        document.getElementById('btn-bagan-reset').addEventListener('click', function() {
-            $('#sel-store').val('all').trigger('change');
-            $('#sel-dept').val('all').trigger('change');
-            const svg = document.getElementById('svg-chart');
-            svg.style.display = 'none';
-            const placeholder = document.getElementById('chart-placeholder');
-            placeholder.classList.remove('d-none');
-            placeholder.classList.add('d-flex');
-            placeholder.textContent = 'Pilih lokasi dan departemen, lalu klik Tampilkan bagan.';
-            scale = 1;
-            panX = 0;
-            panY = 0;
-            applyTransform();
-        });
+            // ── Muat ──
+            function setIdle(message, isError = false) {
+                loaded = false;
+                canvas.hidden = true;
+                detail.hidden = true;
+                stats.hidden = true;
+                legend.hidden = true;
+                placeholder.hidden = false;
+                placeholder.classList.toggle('is-error', isError);
+                placeholder.textContent = message;
+                [search, btnExpand, ...document.querySelectorAll('#btn-zoom-in, #btn-zoom-out, #btn-fit')].forEach(el => el.disabled = true);
+            }
+            function load() {
+                const storeId = $('#sel-store').val() || 'all', deptId = $('#sel-dept').val() || 'all';
+                filtered = storeId !== 'all' || deptId !== 'all';
+                btnLoad.disabled = true;
+                btnLoad.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Memuat';
+                note.textContent = '';
+                fetch(`${BAGAN_URL}?store_id=${encodeURIComponent(storeId)}&department_id=${encodeURIComponent(deptId)}`, { headers: { 'Accept': 'application/json' }, credentials: 'same-origin' })
+                    .then(async res => { const data = await res.json().catch(() => ({})); if (!res.ok || data.error) throw new Error(data.error || 'Bagan tidak bisa dimuat.'); return data; })
+                    .then(data => {
+                        if (!data.nodes?.length) return setIdle('Tidak ada karyawan aktif di lokasi dan departemen ini.');
+                        totalActive = data.total_active || data.nodes.length;
+                        build(data.nodes);
+                        matches = []; selected = null; search.value = '';
+                        placeholder.hidden = true;
+                        canvas.hidden = false;
+                        detail.hidden = true;
+                        loaded = true;
+                        [search, btnExpand, ...document.querySelectorAll('#btn-zoom-in, #btn-zoom-out, #btn-fit')].forEach(el => el.disabled = false);
+                        render();
+                        renderStats();
+                        initialView();
+                        if (collapsed.size) note.textContent = 'Bagan besar: 3 tingkat teratas ditampilkan dulu. Klik jumlah bawahan untuk membuka cabang, atau Buka semua.';
+                    })
+                    .catch(err => setIdle(err.message, true))
+                    .finally(() => {
+                        btnLoad.disabled = false;
+                        btnLoad.innerHTML = '<i class="fas fa-sitemap" aria-hidden="true"></i> Tampilkan bagan';
+                    });
+            }
+            btnLoad.addEventListener('click', load);
+            // Setelah bagan pernah dimuat, ganti filter langsung memuat ulang
+            $('#sel-store, #sel-dept').on('change', () => { if (loaded) load(); });
+            document.getElementById('btn-bagan-reset').addEventListener('click', () => {
+                const wasLoaded = loaded;
+                loaded = false;
+                $('#sel-store').val('all').trigger('change');
+                $('#sel-dept').val('all').trigger('change');
+                scale = 1; panX = 0; panY = 0; apply();
+                wasLoaded ? load() : setIdle('Pilih lokasi dan departemen, lalu klik Tampilkan bagan.');
+            });
+        })();
     </script>
 
     @endif

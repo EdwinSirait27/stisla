@@ -224,6 +224,8 @@ class AuthController extends Controller
                 'telp_number' => $employee->telp_number,
                 'email' => $employee->email,
                 'photo_url' => $photoUrl,
+                // Foto absensi (acuan verifikasi wajah) sudah diatur HR; false = absen di aplikasi dikunci
+                'attendance_photo_ready' => (bool) $employee->attendance_photos,
                 'grading' => $employee->grading->grading_name ?? null,
                 'company' => $employee->company->name ?? null,
                 'position' => $employee->position->map(fn($p) => [

@@ -49,6 +49,10 @@
                 ['Document Types', ['route', 'documenttype.index'], ['ManageDocumentType']],
                 ['Document Settings', ['route', 'documentconfig.index'], ['ManageDocumentType']],
             ]],
+            ['SOP', 'fa-book', [
+                ['SOP', ['route', 'sop.index'], []],
+                ['Kategori SOP', ['route', 'sop.categories.index'], ['ManageSop']],
+            ]],
             // ['SK', 'fa-file-signature', [
            
             // ]],
@@ -126,6 +130,14 @@
         try {
             $sbBadges['Berita Acara'] = \App\Models\DocumentApproval::where('employee_id', $sbUser->employee_id)->where('status', 'pending')->count()
                 + \App\Models\Documents::where('employee_id', $sbUser->employee_id)->where('status', 'revision')->count();
+        } catch (\Throwable $e) {
+            // tabel belum dimigrasi
+        }
+        // SOP: menunggu persetujuan saya + SOP berlaku yang belum saya konfirmasi
+        try {
+            $sbBadges['SOP'] = \App\Models\SopApproval::where('employee_id', $sbUser->employee_id)->where('status', 'pending')->count()
+                + \App\Models\SopDistribution::where('employee_id', $sbUser->employee_id)->whereNull('removed_at')->whereNull('acknowledged_at')
+                    ->whereHas('version', fn($q) => $q->where('status', 'published')->where('requires_ack', true))->count();
         } catch (\Throwable $e) {
             // tabel belum dimigrasi
         }

@@ -151,8 +151,9 @@ class AttendanceController extends Controller
         if ($employee->isAttendanceExempt()) {
             return response()->json(['success' => false, 'message' => 'Anda tidak wajib absen, absen lewat aplikasi tidak diperlukan', 'code' => 'ATTENDANCE_EXEMPT'], 403);
         }
-        if (!$employee->photos) {
-            return response()->json(['success' => false, 'message' => 'Foto referensi karyawan belum tersedia, hubungi HR'], 422);
+        // Acuan verifikasi wajah: foto absensi (attendance_photos), bukan foto profil
+        if (!$employee->attendance_photos) {
+            return response()->json(['success' => false, 'message' => \App\Models\Employee::NO_ATTENDANCE_PHOTO_MESSAGE, 'code' => 'NO_ATTENDANCE_PHOTO'], 422);
         }
 
         // Satu proses absen per karyawan pada satu waktu (tombol ditekan dua kali, jaringan retry)
@@ -197,7 +198,7 @@ class AttendanceController extends Controller
                 return response()->json(['success' => false, 'message' => $location['error'], 'code' => $location['code']], 422);
             }
 
-            $face = $this->verifyFace($request->file('photo'), $employee->photos);
+            $face = $this->verifyFace($request->file('photo'), $employee->attendance_photos);
             if (!$face['success']) {
                 return response()->json(['success' => false, 'message' => $face['message'], 'code' => $face['code'] ?? 'FACE_CHECK_FAILED'], 422);
             }
@@ -429,6 +430,10 @@ class AttendanceController extends Controller
         $lock = $todayLog->isEmpty() ? $this->rosterLock($employee, $workDate) : null;
         if (!$lock && $todayLog->isEmpty() && $isPointBased && $points->isEmpty()) {
             $lock = ['NO_ATTENDANCE_POINT', 'Titik absen Anda belum diatur. Minta HR menambahkan Anda di Attendance Mobile Setting, setelah itu absen bisa dilakukan.'];
+        }
+        // Tanpa foto absensi, verifikasi wajah tidak bisa dilakukan: dikunci selama masih ada absen yang harus dilakukan
+        if (!$lock && in_array($nextAction, ['checkin', 'checkout'], true) && !$employee->attendance_photos) {
+            $lock = ['NO_ATTENDANCE_PHOTO', Employee::NO_ATTENDANCE_PHOTO_MESSAGE];
         }
         if ($lock) {
             $nextAction = 'locked';

@@ -435,6 +435,12 @@ public function servePhoto($filename)
     return $this->serveFile($filename, 'employees-photos', 'photos');
 }
 
+/** Foto absensi (acuan verifikasi wajah). ManageEmployee, atau karyawan pemiliknya. */
+public function serveAttendancePhoto($filename)
+{
+    return $this->serveFile($filename, 'employees-attendance-photos', 'attendance_photos');
+}
+
 public function serveSignature($filename)
 {
     return $this->serveFile($filename, 'employees-signatures-photos', 'signature');

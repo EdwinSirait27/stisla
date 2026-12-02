@@ -416,11 +416,12 @@
                         <div class="pr-panel-head">
                             <div>
                                 <h2 class="pr-panel-title" id="h-files">Foto dan dokumen</h2>
-                                <span class="pr-panel-sub">JPG, PNG, atau WEBP, maksimal 512 KB per file. {{ $isEdit ? 'Kosongkan kalau tidak diganti.' : 'Boleh diisi nanti.' }}</span>
+                                <span class="pr-panel-sub">JPG, PNG, atau WEBP, maksimal 512 KB per file (foto absensi 2 MB). {{ $isEdit ? 'Kosongkan kalau tidak diganti.' : 'Boleh diisi nanti.' }}</span>
+                                <span class="pr-panel-sub">Foto absensi dipakai untuk verifikasi wajah saat absen kerja dan lembur di aplikasi. Tanpa foto absensi, absen di aplikasi dikunci. Gunakan foto wajah dari depan, terang, tanpa masker atau kacamata gelap.</span>
                             </div>
                         </div>
-                        <div class="emp-fields" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-                            @foreach ([['photos', 'Foto profil', 'photos', 'useremployee.photo'], ['ktp_photos', 'Foto KTP', 'ktp_photos', 'useremployeektp.photo'], ['kk_photos', 'Foto KK', 'kk_photos', 'useremployeekk.photo'], ['signature_file', 'Tanda tangan', 'signature', 'useremployeesignature.photo']] as [$f, $label, $col, $route])
+                        <div class="emp-fields" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,160px),1fr))">
+                            @foreach ([['photos', 'Foto profil', 'photos', 'useremployee.photo'], ['attendance_photos', 'Foto absensi (wajah)', 'attendance_photos', 'useremployeeattendance.photo'], ['ktp_photos', 'Foto KTP', 'ktp_photos', 'useremployeektp.photo'], ['kk_photos', 'Foto KK', 'kk_photos', 'useremployeekk.photo'], ['signature_file', 'Tanda tangan', 'signature', 'useremployeesignature.photo']] as [$f, $label, $col, $route])
                                 @php $cur = $isEdit ? $e->{$col} : null; @endphp
                                 <div class="emp-field emp-upload">
                                     <label for="{{ $f }}">{{ $label }}</label>
@@ -428,7 +429,7 @@
                                         <img id="prev-{{ $f }}" src="{{ $cur ? route($route, basename($cur)) : '' }}" alt="" @if (!$cur) hidden @endif>
                                         <span id="none-{{ $f }}" @if ($cur) hidden @endif>Belum ada</span>
                                     </div>
-                                    <input type="file" id="{{ $f }}" name="{{ $f }}" accept=".jpg,.jpeg,.png,.webp" class="emp-file js-file @error($f) is-invalid @enderror" data-max-kb="512" @if ($f === 'signature_file') data-keep-alpha @endif data-prev="prev-{{ $f }}" data-none="none-{{ $f }}">
+                                    <input type="file" id="{{ $f }}" name="{{ $f }}" accept=".jpg,.jpeg,.png,.webp" class="emp-file js-file @error($f) is-invalid @enderror" data-max-kb="{{ $f === 'attendance_photos' ? 2048 : 512 }}" @if ($f === 'signature_file') data-keep-alpha @endif data-prev="prev-{{ $f }}" data-none="none-{{ $f }}">
                                     @error($f)<span class="emp-error">{{ $message }}</span>@enderror
                                 </div>
                             @endforeach

@@ -82,6 +82,10 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumenttypeController;
 use App\Http\Controllers\CompanyDocumentConfigController;
 use App\Http\Controllers\BeritaAcaraController;
+use App\Http\Controllers\SopCategoryController;
+use App\Http\Controllers\SopChangeRequestController;
+use App\Http\Controllers\SopController;
+use App\Http\Controllers\SopDistributionController;
 use App\Http\Controllers\SuratTugasController;
 use App\Http\Controllers\EmployeeTrainingController;
 use App\Http\Controllers\OvertimeRateController;
@@ -152,6 +156,8 @@ Route::middleware(['auth', 'force.password.change'])->group(function () {
 //     ->name('useremployeektp.photo');
     Route::get('/employee-photos/{filename}', [UserprofileController::class, 'servePhoto'])
         ->name('useremployee.photo');
+    Route::get('/employee-attendance-photos/{filename}', [UserprofileController::class, 'serveAttendancePhoto'])
+        ->name('useremployeeattendance.photo');
     Route::get('/employee-signatures-photos/{filename}', [UserprofileController::class, 'serveSignature'])
         ->name('useremployeesignature.photo');
     Route::get('/employee-kk-photos/{filename}', [UserprofileController::class, 'servePhotokk'])
@@ -667,6 +673,59 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::get('/{id}/lampiran/{attachmentId}', [BeritaAcaraController::class, 'attachment'])->name('attachment');
         Route::get('/{id}/ttd/{approvalId}', [BeritaAcaraController::class, 'signature'])->name('signature');
         Route::get('/{id}/pdf', [BeritaAcaraController::class, 'pdf'])->name('pdf');
+    });
+
+    // ── SOP (standard operating procedure). Hak akses per SOP / versi dicek di App\Services\SopAccess ──
+    Route::middleware(['auth', \App\Http\Middleware\SopNoStore::class])->prefix('sop')->name('sop.')->group(function () {
+        Route::get('/', [SopController::class, 'index'])->name('index');
+
+        Route::middleware('permission:ManageSop')->group(function () {
+            Route::get('/kategori', [SopCategoryController::class, 'index'])->name('categories.index');
+            Route::post('/kategori', [SopCategoryController::class, 'store'])->name('categories.store');
+            Route::put('/kategori/{category}', [SopCategoryController::class, 'update'])->whereUuid('category')->name('categories.update');
+            Route::delete('/kategori/{category}', [SopCategoryController::class, 'destroy'])->whereUuid('category')->name('categories.destroy');
+            Route::post('/usulan/{changeRequest}/tinjau', [SopChangeRequestController::class, 'review'])->whereUuid('changeRequest')->name('changes.review');
+        });
+        Route::post('/usulan', [SopChangeRequestController::class, 'store'])->middleware('throttle:10,1')->name('changes.store');
+
+        Route::middleware('permission:ManageSop|CreateSop')->group(function () {
+            Route::get('/create', [SopController::class, 'create'])->name('create');
+            Route::post('/', [SopController::class, 'store'])->middleware('throttle:20,1')->name('store');
+            Route::post('/scope-preview', [SopController::class, 'scopePreview'])->middleware('throttle:60,1')->name('scope-preview');
+        });
+
+        // Versi: baca, konfirmasi, file, distribusi
+        Route::prefix('versi/{version}')->whereUuid('version')->group(function () {
+            Route::get('/baca', [SopController::class, 'read'])->name('read');
+            Route::post('/konfirmasi', [SopController::class, 'acknowledge'])->middleware('throttle:20,1')->name('acknowledge');
+            Route::get('/isi', [SopController::class, 'file'])->middleware('throttle:60,1')->name('file');
+            Route::get('/lampiran/{attachment}', [SopController::class, 'file'])->whereUuid('attachment')->middleware('throttle:120,1')->name('attachment');
+            Route::get('/ttd/{approval}', [SopController::class, 'signature'])->whereUuid('approval')->name('signature');
+            Route::get('/unduh', [SopController::class, 'download'])->middleware(['permission:ManageSop|DownloadSop', 'throttle:20,1'])->name('download');
+            Route::post('/event', [SopController::class, 'event'])->middleware('throttle:30,1')->name('event');
+            Route::get('/distribusi', [SopDistributionController::class, 'index'])->name('distribution.index');
+            Route::middleware('permission:ManageSop')->group(function () {
+                Route::post('/distribusi', [SopDistributionController::class, 'store'])->name('distribution.store');
+                Route::post('/distribusi/sinkron', [SopDistributionController::class, 'sync'])->middleware('throttle:10,1')->name('distribution.sync');
+                Route::delete('/distribusi/{distribution}', [SopDistributionController::class, 'destroy'])->whereUuid('distribution')->name('distribution.destroy');
+            });
+        });
+
+        // SOP & alur approval per versi
+        Route::prefix('{sop}')->whereUuid('sop')->group(function () {
+            Route::get('/', [SopController::class, 'show'])->name('show');
+            Route::post('/revisi', [SopController::class, 'revise'])->middleware('permission:ManageSop|CreateSop')->name('revise');
+            Route::post('/cabut', [SopController::class, 'obsolete'])->middleware('permission:ManageSop')->name('obsolete');
+            Route::prefix('v/{version}')->whereUuid('version')->group(function () {
+                Route::get('/edit', [SopController::class, 'edit'])->name('edit');
+                Route::put('/', [SopController::class, 'update'])->middleware('throttle:20,1')->name('update');
+                Route::post('/ajukan', [SopController::class, 'submit'])->middleware('throttle:20,1')->name('submit');
+                Route::post('/setujui', [SopController::class, 'approve'])->middleware('throttle:30,1')->name('approve');
+                Route::post('/kembalikan', [SopController::class, 'returnRevision'])->middleware('throttle:30,1')->name('return');
+                Route::post('/batal', [SopController::class, 'cancel'])->name('cancel');
+                Route::post('/terbitkan', [SopController::class, 'publish'])->middleware('permission:ManageSop')->name('publish');
+            });
+        });
     });
 
     // ── Pengaturan dokumen per perusahaan (company_document_configs) ──

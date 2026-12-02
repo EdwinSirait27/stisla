@@ -1561,7 +1561,7 @@
                         <section class="pr-panel" aria-labelledby="sec-photos">
                             <div class="pr-panel-head"><h2 class="pr-panel-title" id="sec-photos">Foto dan tanda tangan</h2></div>
                             <div class="emp-photos">
-                                @foreach ([['Foto profil', $emp->photos, 'useremployee.photo'], ['KTP', $emp->ktp_photos, 'useremployeektp.photo'], ['KK', $emp->kk_photos, 'useremployeekk.photo'], ['Tanda tangan', $emp->signature, 'useremployeesignature.photo']] as [$label, $path, $route])
+                                @foreach ([['Foto profil', $emp->photos, 'useremployee.photo'], ['Foto absensi', $emp->attendance_photos, 'useremployeeattendance.photo'], ['KTP', $emp->ktp_photos, 'useremployeektp.photo'], ['KK', $emp->kk_photos, 'useremployeekk.photo'], ['Tanda tangan', $emp->signature, 'useremployeesignature.photo']] as [$label, $path, $route])
                                     <div class="emp-photo">
                                         <span>{{ $label }}</span>
                                         <div class="emp-photo-box">
