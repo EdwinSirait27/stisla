@@ -564,15 +564,10 @@ public function bawahan()
 {
     return $this->bawahanList()->get();
 }
-public function overtimeRate()
+/** Pengecualian rate lembur karyawan ini (rate company di OvertimeRate::company_id). Lihat OvertimeRateService. */
+public function overtimeRates()
 {
-    return $this->hasOne(EmployeeOvertimeRate::class);
-}
-
-// Accessor — ambil langsung sebagai angka
-public function getOvertimeRateAttribute(): float
-{
-    return (float) ($this->overtimeRate?->rate_per_hour ?? 0);
+    return $this->hasMany(OvertimeRate::class, 'employee_id', 'id')->orderByDesc('effective_from');
 }
 public function attendanceStores()
 {

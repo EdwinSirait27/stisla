@@ -66,6 +66,9 @@ use App\Http\Controllers\AutoRosterOtherStoreController;
 use App\Http\Controllers\ToilController;
 use App\Http\Controllers\ToilLeaveRequestsController;
 use App\Http\Controllers\ToilSettingController;
+use App\Http\Controllers\AnnualLeaveSettingController;
+use App\Http\Controllers\PhSettingController;
+use App\Http\Controllers\TrainingController;
 use App\Http\Controllers\MobileAppSettingController;
 use App\Http\Controllers\AssetCategoriesController;
 use App\Http\Controllers\OvertimesubmissionsController;
@@ -82,6 +85,11 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\DocumenttypeController;
 use App\Http\Controllers\CompanyDocumentConfigController;
 use App\Http\Controllers\BeritaAcaraController;
+use App\Http\Controllers\AppraisalController;
+use App\Http\Controllers\MemoController;
+use App\Http\Controllers\AppraisalSettingController;
+use App\Http\Controllers\KpiController;
+use App\Http\Controllers\KpiSettingController;
 use App\Http\Controllers\SopCategoryController;
 use App\Http\Controllers\SopChangeRequestController;
 use App\Http\Controllers\SopController;
@@ -619,6 +627,18 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::get('/leavestypes/leavestypes', [LeavetypesController::class, 'getLeavestypes'])->name('leavestypes.leavestypes');
     });
 
+    // ── Pengaturan PH (masa berlaku saldo PH tukar, status tanpa PH, lokasi PH Minggu hangus) ──
+    Route::middleware(['permission:ManagePhSetting'])->prefix('ph-setting')->name('phsetting.')->group(function () {
+        Route::get('/', [PhSettingController::class, 'index'])->name('index');
+        Route::put('/', [PhSettingController::class, 'update'])->name('update');
+    });
+
+    // ── Pengaturan Annual Leave (jatah hari, masa kerja minimal, status tanpa jatah) ──
+    Route::middleware(['permission:ManageAnnualLeaveSetting'])->prefix('annual-leave-setting')->name('annualleavesetting.')->group(function () {
+        Route::get('/', [AnnualLeaveSettingController::class, 'index'])->name('index');
+        Route::put('/', [AnnualLeaveSettingController::class, 'update'])->name('update');
+    });
+
     // ── Leaves Balance ──
     Route::group(['middleware' => ['permission:ManageLeavesbalance']], function () {
         Route::get('/Leavesbalance', [LeavebalancesController::class, 'index'])
@@ -675,6 +695,77 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::get('/{id}/pdf', [BeritaAcaraController::class, 'pdf'])->name('pdf');
     });
 
+    // ── Internal & external memo (approval berurutan seperti berita acara). Akses per memo dicek di MemoService ──
+    Route::middleware('auth')->prefix('memo/{type}')->whereIn('type', ['internal', 'external'])->name('memo.')->group(function () {
+        Route::get('/', [MemoController::class, 'index'])->name('index');
+        Route::get('/create', [MemoController::class, 'create'])->name('create');
+        Route::post('/', [MemoController::class, 'store'])->middleware('throttle:20,1')->name('store');
+        Route::get('/{id}', [MemoController::class, 'show'])->name('show');
+        Route::get('/{id}/revisi', [MemoController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [MemoController::class, 'update'])->middleware('throttle:20,1')->name('update');
+        Route::post('/{id}/approve', [MemoController::class, 'approve'])->middleware('throttle:30,1')->name('approve');
+        Route::post('/{id}/return', [MemoController::class, 'returnRevision'])->middleware('throttle:30,1')->name('return');
+        Route::post('/{id}/cancel', [MemoController::class, 'cancel'])->name('cancel');
+        Route::get('/{id}/ttd/{approvalId}', [MemoController::class, 'signature'])->name('signature');
+        Route::get('/{id}/pdf', [MemoController::class, 'pdf'])->name('pdf');
+    });
+
+    // ── Appraisal (penilaian kinerja). Hak lihat/setujui per appraisal dicek di AppraisalService ──
+    Route::middleware('auth')->prefix('appraisal')->name('appraisal.')->group(function () {
+        Route::get('/', [AppraisalController::class, 'index'])->name('index');
+        Route::get('/create', [AppraisalController::class, 'create'])->middleware('permission:CreateAppraisal')->name('create');
+        Route::post('/', [AppraisalController::class, 'store'])->middleware(['permission:CreateAppraisal', 'throttle:20,1'])->name('store');
+        Route::get('/{id}', [AppraisalController::class, 'show'])->name('show');
+        Route::get('/{id}/revisi', [AppraisalController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [AppraisalController::class, 'update'])->middleware('throttle:20,1')->name('update');
+        Route::post('/{id}/approve', [AppraisalController::class, 'approve'])->middleware('throttle:30,1')->name('approve');
+        Route::post('/{id}/return', [AppraisalController::class, 'returnRevision'])->middleware('throttle:30,1')->name('return');
+        Route::post('/{id}/cancel', [AppraisalController::class, 'cancel'])->name('cancel');
+        Route::get('/{id}/ttd/{approvalId}', [AppraisalController::class, 'signature'])->name('signature');
+        Route::get('/{id}/pdf', [AppraisalController::class, 'pdf'])->name('pdf');
+    });
+
+    // ── Pengaturan appraisal: periode, kategori & faktor, grade ──
+    Route::middleware(['auth', 'permission:ManageAppraisalSetting'])->prefix('appraisal-setting')->name('appraisalsetting.')->group(function () {
+        Route::get('/', [AppraisalSettingController::class, 'index'])->name('index');
+        Route::post('/periode', [AppraisalSettingController::class, 'storePeriod'])->name('periods.store');
+        Route::put('/periode/{period}', [AppraisalSettingController::class, 'updatePeriod'])->whereUuid('period')->name('periods.update');
+        Route::delete('/periode/{period}', [AppraisalSettingController::class, 'destroyPeriod'])->whereUuid('period')->name('periods.destroy');
+        Route::post('/kategori', [AppraisalSettingController::class, 'storeCategory'])->name('categories.store');
+        Route::put('/kategori/{category}', [AppraisalSettingController::class, 'updateCategory'])->whereUuid('category')->name('categories.update');
+        Route::delete('/kategori/{category}', [AppraisalSettingController::class, 'destroyCategory'])->whereUuid('category')->name('categories.destroy');
+        Route::post('/faktor', [AppraisalSettingController::class, 'storeFactor'])->name('factors.store');
+        Route::put('/faktor/{factor}', [AppraisalSettingController::class, 'updateFactor'])->whereUuid('factor')->name('factors.update');
+        Route::delete('/faktor/{factor}', [AppraisalSettingController::class, 'destroyFactor'])->whereUuid('factor')->name('factors.destroy');
+        Route::put('/grade', [AppraisalSettingController::class, 'updateGrades'])->name('grades.update');
+    });
+
+    // ── KPI per position. Hak lihat/setujui per KPI dicek di KpiService ──
+    Route::middleware('auth')->prefix('kpi')->name('kpi.')->group(function () {
+        Route::get('/', [KpiController::class, 'index'])->name('index');
+        Route::post('/', [KpiController::class, 'store'])->middleware(['permission:CreateKpi', 'throttle:20,1'])->name('store');
+        Route::get('/{id}', [KpiController::class, 'show'])->name('show');
+        Route::get('/{id}/isi', [KpiController::class, 'edit'])->name('edit');
+        Route::put('/{id}', [KpiController::class, 'update'])->middleware('throttle:30,1')->name('update');
+        Route::post('/{id}/approve', [KpiController::class, 'approve'])->middleware('throttle:30,1')->name('approve');
+        Route::post('/{id}/return', [KpiController::class, 'returnRevision'])->middleware('throttle:30,1')->name('return');
+        Route::post('/{id}/cancel', [KpiController::class, 'cancel'])->name('cancel');
+        Route::get('/{id}/ttd/{approvalId}', [KpiController::class, 'signature'])->name('signature');
+        Route::get('/{id}/pdf', [KpiController::class, 'pdf'])->name('pdf');
+    });
+
+    // ── Pengaturan KPI: periode, template per position, skala skor ──
+    Route::middleware(['auth', 'permission:ManageKpiSetting'])->prefix('kpi-setting')->name('kpisetting.')->group(function () {
+        Route::get('/', [KpiSettingController::class, 'index'])->name('index');
+        Route::post('/periode', [KpiSettingController::class, 'storePeriod'])->name('periods.store');
+        Route::put('/periode/{period}', [KpiSettingController::class, 'updatePeriod'])->whereUuid('period')->name('periods.update');
+        Route::delete('/periode/{period}', [KpiSettingController::class, 'destroyPeriod'])->whereUuid('period')->name('periods.destroy');
+        Route::post('/template', [KpiSettingController::class, 'storeTemplate'])->name('templates.store');
+        Route::put('/template/{template}', [KpiSettingController::class, 'updateTemplate'])->whereUuid('template')->name('templates.update');
+        Route::delete('/template/{template}', [KpiSettingController::class, 'destroyTemplate'])->whereUuid('template')->name('templates.destroy');
+        Route::put('/skala', [KpiSettingController::class, 'updateScales'])->name('scales.update');
+    });
+
     // ── SOP (standard operating procedure). Hak akses per SOP / versi dicek di App\Services\SopAccess ──
     Route::middleware(['auth', \App\Http\Middleware\SopNoStore::class])->prefix('sop')->name('sop.')->group(function () {
         Route::get('/', [SopController::class, 'index'])->name('index');
@@ -725,6 +816,32 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
                 Route::post('/batal', [SopController::class, 'cancel'])->name('cancel');
                 Route::post('/terbitkan', [SopController::class, 'publish'])->middleware('permission:ManageSop')->name('publish');
             });
+        });
+    });
+
+    // ── Training (materi + kuis). Hak akses dicek di TrainingController: ManageTraining / ViewTraining / penerima ──
+    Route::middleware(['auth'])->prefix('training')->name('training.')->group(function () {
+        Route::get('/', [TrainingController::class, 'index'])->name('index');
+        Route::get('/create', [TrainingController::class, 'create'])->name('create');
+        Route::post('/', [TrainingController::class, 'store'])->middleware('throttle:20,1')->name('store');
+        Route::post('/scope-preview', [TrainingController::class, 'scopePreview'])->middleware('throttle:60,1')->name('scope-preview');
+        Route::prefix('{training}')->whereUuid('training')->group(function () {
+            Route::get('/', [TrainingController::class, 'show'])->name('show');
+            Route::get('/edit', [TrainingController::class, 'edit'])->name('edit');
+            Route::put('/', [TrainingController::class, 'update'])->middleware('throttle:20,1')->name('update');
+            Route::delete('/', [TrainingController::class, 'destroy'])->name('destroy');
+            Route::post('/terbitkan', [TrainingController::class, 'publish'])->name('publish');
+            Route::post('/arsipkan', [TrainingController::class, 'archive'])->name('archive');
+            Route::post('/aktifkan', [TrainingController::class, 'restore'])->name('restore');
+            Route::post('/sinkron', [TrainingController::class, 'sync'])->middleware('throttle:10,1')->name('sync');
+            Route::post('/peserta', [TrainingController::class, 'addPeople'])->name('people.add');
+            Route::delete('/peserta/{assignment}', [TrainingController::class, 'removePerson'])->whereUuid('assignment')->name('people.remove');
+            Route::post('/peserta/{assignment}/ulang', [TrainingController::class, 'resetPerson'])->whereUuid('assignment')->name('people.reset');
+            Route::get('/belajar', [TrainingController::class, 'learn'])->name('learn');
+            Route::post('/selesai', [TrainingController::class, 'complete'])->middleware('throttle:20,1')->name('complete');
+            Route::post('/kuis', [TrainingController::class, 'submitQuiz'])->middleware('throttle:20,1')->name('quiz');
+            Route::get('/isi', [TrainingController::class, 'file'])->middleware('throttle:60,1')->name('file');
+            Route::get('/lampiran/{attachment}', [TrainingController::class, 'file'])->whereUuid('attachment')->middleware('throttle:120,1')->name('attachment');
         });
     });
 
@@ -791,6 +908,10 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         Route::get('/leave-list', [LeaveController::class, 'index'])->name('leave.list.index');
         Route::get('/leave-list/balances', [LeaveController::class, 'getBalances'])->name('leave.list.balances');
         Route::get('/leave-list/requests', [LeaveController::class, 'getRequests'])->name('leave.list.requests');
+    });
+    // Saldo cuti per karyawan; karyawan yang boleh dibuka mengikuti cakupan leave.list.* (lihat LeaveController@employee)
+    Route::group(['middleware' => ['permission:ViewLeaveBalanceEmployee']], function () {
+        Route::get('/leave-list/employee/{hashedId}', [LeaveController::class, 'employee'])->name('leave.list.employee');
     });
     // URL lama tetap bisa dibuka (bookmark)
     Route::redirect('/Summaries', '/leave-list');
@@ -866,7 +987,7 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
 
     // Approve / tolak cuti: manager dan supervisor. Hak per pengajuan tetap dicek di
     // LeaverequestController (canBeApprovedBy: hanya atasan si pengaju).
-    Route::middleware(['auth', 'permission:dashboardManager|dashboardSupervisor'])->group(function () {
+    Route::middleware(['auth', 'permission:dashboardManager|dashboardSupervisor|leave.approve'])->group(function () {
         Route::post('/leaverequest/{id}/approve', [LeaverequestController::class, 'approve'])->name('leaverequest.approve');
         Route::post('/leaverequest/{id}/reject',  [LeaverequestController::class, 'reject'])->name('leaverequest.reject');
     });
@@ -1185,12 +1306,9 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
         });
 
 
-        Route::group(['middleware' => ['permission:ManageOvertimeRate']], function () {
-        Route::get('/overtime-rate', [OvertimeRateController::class, 'index'])
-            ->name('overtime.rate');
-        Route::post('/overtime-rate', [OvertimeRateController::class, 'store'])->name('overtime-rate.store');
-        Route::match(['GET', 'POST'], '/overtimerates/data', [OvertimeRateController::class, 'getOvertimeRates'])->name('overtimerates.overtimerates');
-    });
+        // Halaman Overtime Rate lama pindah ke Pengaturan TOIL > Rate lembur (link & bookmark lama tetap jalan)
+        Route::get('/overtime-rate', fn() => redirect()->route('toilsetting.rates.index'))
+            ->middleware('permission:ManageToilSetting|ManageOvertimeRate')->name('overtime.rate');
 
     // ════════════════════════════════════════════════════════════════
     //   ROSTER & RELATED (di luar grup auth+role utama)
@@ -1208,6 +1326,14 @@ Route::get('manual-recap/signed-url', [ManualRecapController::class, 'signedUrl'
     Route::middleware(['auth', 'permission:ManageToilSetting'])->prefix('toil-setting')->name('toilsetting.')->group(function () {
         Route::get('/', [ToilSettingController::class, 'index'])->name('index');
         Route::put('/', [ToilSettingController::class, 'update'])->name('update');
+    });
+
+    // ── Rate lembur Cash per company + pengecualian karyawan, dengan tanggal berlaku (bagian Pengaturan TOIL) ──
+    Route::middleware(['auth', 'permission:ManageToilSetting|ManageOvertimeRate'])->prefix('toil-setting/rate-lembur')->name('toilsetting.rates.')->group(function () {
+        Route::get('/', [OvertimeRateController::class, 'index'])->name('index');
+        Route::post('/', [OvertimeRateController::class, 'store'])->name('store');
+        Route::put('/{rate}', [OvertimeRateController::class, 'update'])->whereUuid('rate')->name('update');
+        Route::delete('/{rate}', [OvertimeRateController::class, 'destroy'])->whereUuid('rate')->name('destroy');
     });
 
     // ── Pengaturan roster: jendela tanggal SPV/manager boleh mengubah roster ──

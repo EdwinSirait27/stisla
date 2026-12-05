@@ -2675,16 +2675,21 @@
         //  On Job Training → Work, Off, Public Holiday (sembunyikan Cuti)
         //  DW              → Work, Off saja (sembunyikan PH + Cuti)
         // ════════════════════════════════════════════════════════
+        // Status yang tidak mendapat Public Holiday: diatur di PH Setting (sama dengan validasi server)
+        const PH_EXCLUDED = @json(\App\Models\PhSetting::current()->excluded());
+        const noPH = (s) => PH_EXCLUDED.includes((s || '').toUpperCase().trim());
+
         function applyDayTypeFilter(status, selectEl, noteEl) {
             const s = (status || '').toUpperCase().trim();
+            const isNoPH = noPH(s);
             // ✅ FIX 2: gunakan includes('JOB TRAINING') agar cocok dengan "On Job Training" dari DB
             const isDW = s === 'DW';
             const isOJT = s.includes('JOB TRAINING');
 
             selectEl.querySelectorAll('option').forEach(opt => {
                 let hidden = false;
-                if (opt.classList.contains('opt-ph') && isDW) hidden = true;
-                if (opt.classList.contains('bulk-opt-ph') && isDW) hidden = true;
+                if (opt.classList.contains('opt-ph') && isNoPH) hidden = true;
+                if (opt.classList.contains('bulk-opt-ph') && isNoPH) hidden = true;
                 if (opt.classList.contains('opt-cuti') && (isDW || isOJT)) hidden = true;
                 if (opt.classList.contains('bulk-opt-cuti') && (isDW || isOJT)) hidden = true;
                 if (opt.classList.contains('opt-sick') && isDW) hidden = true;
@@ -2699,11 +2704,9 @@
 
             // Tampilkan note
             if (noteEl) {
-                if (isDW) {
-                    noteEl.textContent = 'Karyawan DW — opsi Public Holiday dan Cuti tidak tersedia.';
-                    noteEl.style.display = 'block';
-                } else if (isOJT) {
-                    noteEl.textContent = 'Karyawan On Job Training — opsi Cuti tidak tersedia.';
+                const off = [isNoPH && 'Public Holiday', (isDW || isOJT) && 'Cuti'].filter(Boolean);
+                if (off.length) {
+                    noteEl.textContent = 'Karyawan ' + (status || '').trim() + ' — opsi ' + off.join(' dan ') + ' tidak tersedia.';
                     noteEl.style.display = 'block';
                 } else {
                     noteEl.style.display = 'none';
@@ -3030,6 +3033,7 @@
             const statuses = selected.map(o => (o.dataset.status || '').toUpperCase().trim());
 
             const hasDW = statuses.includes('DW');
+            const hasNoPH = statuses.some(noPH);
             // ✅ FIX 3: gunakan .some() + includes('JOB TRAINING') agar cocok dengan "On Job Training" dari DB
             const hasOJT = statuses.some(s => s.includes('JOB TRAINING'));
 
@@ -3038,7 +3042,7 @@
 
             select.querySelectorAll('option').forEach(opt => {
                 let hidden = false;
-                if (opt.classList.contains('bulk-opt-ph') && hasDW) hidden = true;
+                if (opt.classList.contains('bulk-opt-ph') && hasNoPH) hidden = true;
                 if (opt.classList.contains('bulk-opt-cuti') && (hasDW || hasOJT)) hidden = true;
                 opt.style.display = hidden ? 'none' : '';
             });
@@ -3051,11 +3055,9 @@
             }
 
             // Tampilkan note
-            if (hasDW) {
-                noteEl.textContent = 'Terdapat karyawan DW — opsi Public Holiday dan Cuti tidak tersedia.';
-                noteEl.style.display = 'block';
-            } else if (hasOJT) {
-                noteEl.textContent = 'Terdapat karyawan On Job Training — opsi Cuti tidak tersedia.';
+            const off = [hasNoPH && 'Public Holiday', (hasDW || hasOJT) && 'Cuti'].filter(Boolean);
+            if (off.length) {
+                noteEl.textContent = 'Terdapat karyawan yang tidak mendapat ' + off.join(' dan ') + ' — opsinya disembunyikan.';
                 noteEl.style.display = 'block';
             } else {
                 noteEl.style.display = 'none';

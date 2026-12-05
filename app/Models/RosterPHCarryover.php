@@ -92,17 +92,12 @@ class RosterPHCarryover extends Model
     }
 
     /**
-     * Masa berlaku saldo: akhir periode tanggal PH (tgl 25) + 2 periode.
-     * Contoh: PH 17 Feb → 25 Apr; PH 31 Jan → periode berakhir 25 Feb → 25 Apr.
+     * Masa berlaku saldo: akhir periode tanggal PH (tgl 25) + N periode (PH Setting, awalnya 2).
+     * Contoh N = 2: PH 17 Feb → 25 Apr; PH 31 Jan → periode berakhir 25 Feb → 25 Apr.
      */
     public static function expiryFor(string $phDate): Carbon
     {
-        $date      = Carbon::parse($phDate);
-        $periodEnd = $date->day >= 26
-            ? $date->copy()->startOfMonth()->addMonth()->day(25)
-            : $date->copy()->day(25);
-
-        return $periodEnd->addMonthsNoOverflow(2);
+        return PhSetting::current()->expiryFor($phDate);
     }
 
     /**

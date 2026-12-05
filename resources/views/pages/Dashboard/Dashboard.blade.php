@@ -200,7 +200,7 @@
                                 <div class="alert alert-warning mt-3 mb-0" style="font-size: 0.85rem;">
                                     <i class="fas fa-info-circle me-2"></i>
                                     @if ($isNewbie)
-                                        Anda belum genap 1 tahun berada di perusahaan ini, sehingga saldo cuti belum tersedia.
+                                        Masa kerja Anda belum {{ \App\Models\AnnualLeaveSetting::current()->min_tenure_months }} bulan, sehingga saldo cuti tahunan belum tersedia.
                                     @else
                                         Saldo cuti tahunan belum tersedia untuk periode ini.
                                     @endif

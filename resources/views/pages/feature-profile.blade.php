@@ -1857,10 +1857,11 @@
                             </div>
 
                             <div class="pf-uploads">
+                                @php $photoMaxKb = \App\Services\UploadStorage::PHOTO_MAX_KB; @endphp
                                 @foreach ([
-                                    ['photos', 'Foto profil', 'preview-image', 'photo-placeholder', $emp?->photos ? route('useremployee.photo', basename($emp->photos)) : null, 2048],
-                                    ['ktp_photos', 'Foto KTP', 'preview-image-ktp', 'photo-placeholder-ktp', $emp?->ktp_photos ? route('useremployeektp.photo', basename($emp->ktp_photos)) : null, 512],
-                                    ['kk_photos', 'Foto KK', 'preview-image-kk', 'photo-placeholder-kk', $emp?->kk_photos ? route('useremployeekk.photo', basename($emp->kk_photos)) : null, 512],
+                                    ['photos', 'Foto profil', 'preview-image', 'photo-placeholder', $emp?->photos ? route('useremployee.photo', basename($emp->photos)) : null, $photoMaxKb],
+                                    ['ktp_photos', 'Foto KTP', 'preview-image-ktp', 'photo-placeholder-ktp', $emp?->ktp_photos ? route('useremployeektp.photo', basename($emp->ktp_photos)) : null, $photoMaxKb],
+                                    ['kk_photos', 'Foto KK', 'preview-image-kk', 'photo-placeholder-kk', $emp?->kk_photos ? route('useremployeekk.photo', basename($emp->kk_photos)) : null, $photoMaxKb],
                                 ] as [$field, $label, $imgId, $phId, $src, $maxKb])
                                     <div class="pf-upload">
                                         <span class="pf-upload-name">{{ $label }}</span>
@@ -1875,26 +1876,36 @@
                                         </label>
                                         <input type="file" name="{{ $field }}" id="{{ $field }}" class="pf-visually-hidden js-photo-input"
                                             accept=".jpg,.jpeg,.png,.webp" data-max-kb="{{ $maxKb }}" data-img="{{ $imgId }}" data-ph="{{ $phId }}">
-                                        <span class="pf-file-state" id="{{ $field }}-state">JPG, PNG, WEBP, maks {{ $maxKb >= 1024 ? ($maxKb / 1024) . ' MB' : $maxKb . ' KB' }}</span>
+                                        <span class="pf-file-state" id="{{ $field }}-state">JPG, PNG, WEBP, maks {{ $maxKb >= 1024 ? ($maxKb / 1024) . ' MB' : $maxKb . ' KB' }}. Dikecilkan otomatis saat disimpan.</span>
                                         @error($field)<span class="pf-error">{{ $message }}</span>@enderror
                                     </div>
                                 @endforeach
-                                {{-- Foto absensi: hanya dilihat. Diunggah HR di data karyawan, supaya tidak bisa diganti wajah orang lain. --}}
+                                {{-- Foto absensi (acuan verifikasi wajah di aplikasi): karyawan boleh mengunggah sendiri saat belum ada.
+                                     Mengganti yang sudah ada lewat HR, supaya tidak bisa ditukar dengan wajah orang lain. --}}
                                 @php $attSrc = $emp?->attendance_photos ? route('useremployeeattendance.photo', basename($emp->attendance_photos)) : null; @endphp
                                 <div class="pf-upload">
                                     <span class="pf-upload-name">Foto absensi</span>
                                     <div class="pf-thumb">
-                                        @if ($attSrc)
-                                            <img src="{{ $attSrc }}" alt="Foto absensi" onclick="openImageModal(this.src)">
-                                        @else
-                                            <span class="pf-thumb-empty"><i class="fas fa-image" aria-hidden="true"></i> Belum ada</span>
-                                        @endif
+                                        <img id="preview-image-attendance" src="{{ $attSrc ?? '' }}" alt="Foto absensi" onclick="openImageModal(this.src)" @if (!$attSrc) hidden @endif>
+                                        <span class="pf-thumb-empty" id="photo-placeholder-attendance" @if (!$attSrc) onclick="document.getElementById('attendance_photos').click()" @endif @if ($attSrc) hidden @endif>
+                                            <i class="fas fa-image" aria-hidden="true"></i> Belum ada
+                                        </span>
                                     </div>
-                                    <span class="pf-file-state">
-                                        {{ $attSrc
-                                            ? 'Diatur HR' . ($emp->attendance_photos_updated_at ? ' ' . \Carbon\Carbon::parse($emp->attendance_photos_updated_at)->locale('id')->translatedFormat('j M Y') : '') . '. Wajah sudah banyak berubah? Minta HR menggantinya.'
-                                            : 'Belum diatur, absen di aplikasi dikunci. Minta HR mengunggah foto wajah Anda.' }}
-                                    </span>
+                                    @if ($attSrc)
+                                        <span class="pf-file-state">
+                                            Sudah diatur{{ $emp->attendance_photos_updated_at ? ' ' . \Carbon\Carbon::parse($emp->attendance_photos_updated_at)->locale('id')->translatedFormat('j M Y') : '' }}. Wajah sudah banyak berubah? Minta HR menggantinya.
+                                        </span>
+                                    @else
+                                        <label for="attendance_photos" class="pr-btn pr-btn-sm pf-file-label">
+                                            <i class="fas fa-camera" aria-hidden="true"></i> Unggah
+                                        </label>
+                                        <input type="file" name="attendance_photos" id="attendance_photos" class="pf-visually-hidden js-photo-input"
+                                            accept=".jpg,.jpeg,.png,.webp" data-max-kb="{{ $photoMaxKb }}" data-img="preview-image-attendance" data-ph="photo-placeholder-attendance">
+                                        <span class="pf-file-state" id="attendance_photos-state">
+                                            Belum ada, absen di aplikasi dikunci. Unggah foto wajah dari depan, terang, tanpa masker atau kacamata gelap. Hanya bisa sekali; menggantinya lewat HR.
+                                        </span>
+                                    @endif
+                                    @error('attendance_photos')<span class="pf-error">{{ $message }}</span>@enderror
                                 </div>
                             </div>
                         </div>
@@ -1927,7 +1938,7 @@
                                         @elseif ($user->requiresTwoFactor())
                                             Diwajibkan untuk akun Anda tapi belum diaktifkan.
                                         @else
-                                            Belum aktif. Melindungi akun walau password bocor.
+                                            Belum aktif. Melindungi akun walau password bocor. saran (download terlebih dahulu Authenticator di appstore maupun di playstore)
                                         @endif
                                     </span>
                                 </span>

@@ -20,7 +20,7 @@
             ['Daftar karyawan', 'fa-user-tie', 'pages.Employee', ['ManageEmployee', 'ManageEmployeeSPVManager', 'ViewEmployee']],
             ['Tim saya', 'fa-people-group', 'pages.Team', ['ManageTeam']],
             ['Daftar cuti', 'fa-plane-departure', 'leave.list.index', ['leave.list.view', 'leave.list.view.manager', 'leave.list.view.human']],
-            ['Tarif lembur', 'fa-clock', 'overtime.rate', ['ManageOvertimeRate']],
+            ['Rate lembur', 'fa-clock', 'toilsetting.rates.index', ['ManageToilSetting', 'ManageOvertimeRate']],
             ['Training', 'fa-graduation-cap', 'pages.employee-training', ['ManageEmployeeTraining']],
         ],
         'Absensi' => [
@@ -45,7 +45,11 @@
             ['Kontrak', 'fa-file-contract', 'contract', ['ManageContracts']],
             ['Dokumen', 'fa-folder-open', 'document.index', ['ManageDocument']],
             ['Berita Acara', 'fa-folder-open', 'beritaacara.index', ['CreateBeritaAcara']],
+            ['Internal memo', 'fa-envelope-open-text', 'memo.index', ['CreateInternalMemo', 'ManageInternalMemo'], ['type' => 'internal']],
+            ['External memo', 'fa-paper-plane', 'memo.index', ['CreateExternalMemo', 'ManageExternalMemo'], ['type' => 'external']],
             ['SOP', 'fa-book', 'sop.index', []],
+            ['Appraisal', 'fa-star-half-stroke', 'appraisal.index', ['ManageAppraisal', 'ViewAppraisal', 'CreateAppraisal', 'ManageAttendanceMobileSPVManager', 'approve.appraisal.manager', 'approve.appraisal.hr', 'approve.appraisal.director']],
+            ['KPI', 'fa-bullseye', 'kpi.index', ['ManageKpi', 'ViewKpi', 'CreateKpi', 'ManageKpiSPVManager', 'approve.kpi.manager', 'approve.kpi.hr']],
             ['Jenis SK', 'fa-tags', 'pages.Sktype', ['ManageSktypes']],
             ['Surat SK', 'fa-file-signature', 'SkLetters', ['ManageSkLetters']],
         ],
@@ -63,6 +67,7 @@
             ['Shift', 'fa-business-time', 'pages.Shifts', ['ManageShifts', 'ManageShiftsSPVManager', 'ViewShifts']],
             ['Hari libur', 'fa-umbrella-beach', 'pages.Pubholi', ['ManagePH', 'ManagePHSPVManager', 'ViewPH']],
             ['Jenis cuti', 'fa-calendar-minus', 'pages.Leavestype', ['ManageLeavestype']],
+            ['Pengaturan Annual Leave', 'fa-calendar-check', 'annualleavesetting.index', ['ManageAnnualLeaveSetting']],
             ['Bank', 'fa-building-columns', 'pages.Bank', ['bank.view']],
         ],
         'Pengguna' => [
@@ -92,9 +97,11 @@
     $navActiveLabel = null;
     foreach ($navSections as $title => $items) {
         $seen = [];
-        foreach ($items as [$label, $icon, $route, $perms]) {
+        foreach ($items as $navItem) {
+            // [label, ikon, nama route, permission, parameter route (opsional)]
+            [$label, $icon, $route, $perms] = $navItem;
             if (!\Illuminate\Support\Facades\Route::has($route) || !$navAllowed($perms)) continue;
-            $url = route($route);
+            $url = route($route, $navItem[4] ?? []);
             if (isset($seen[$url])) continue;
             $seen[$url] = true;
             $path = '/' . ltrim((string) parse_url($url, PHP_URL_PATH), '/');

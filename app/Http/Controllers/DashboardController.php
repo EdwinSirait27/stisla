@@ -25,13 +25,16 @@ class DashboardController extends Controller
         $annualLeave = Leavebalance::with('leaves')
             ->where('employee_id', Auth::user()->employee_id)
             ->where('year', date('Y'))
-            ->whereHas('leaves', fn ($q) => $q->where('name', 'Annual Leave'))
+            ->where('leave_type_id', \App\Models\AnnualLeaveSetting::LEAVE_TYPE_ID)
             ->first();
 
         // cek apakah karyawan belum genap 1 tahun
         $employee = Auth::user()->employee;
-        $isNewbie = $employee && $employee->join_date
-            ? Carbon::parse($employee->join_date)->diffInYears(now()) < 1
+        // Masa kerja minimal dari Pengaturan Annual Leave; tanggal dibaca dari kolom asli (accessor join_date memformat tahun 2 digit)
+        $annualSetting = \App\Models\AnnualLeaveSetting::current();
+        $joinRaw = $employee?->getRawOriginal('join_date');
+        $isNewbie = $joinRaw
+            ? Carbon::parse($joinRaw)->gt($annualSetting->joinedOnOrBefore())
             : false;
         
         // ─── Submissions (riwayat pengajuan) milik employee ──────

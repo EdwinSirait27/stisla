@@ -70,10 +70,12 @@ class SkLetterController extends Controller
         abort_unless($this->canManage() || $this->isApproverOf($sk), 403, 'Anda tidak terlibat dalam SK ini.');
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $canManage = $this->canManage();
         $me = $this->me();
+        // Tab Riwayat aktivitas seluruh SK: hanya ManageSkLetters
+        $view = $canManage && $request->query('view') === 'activity' ? 'activity' : 'list';
         // Tanpa ManageSkLetters hanya approver yang bisa membuka daftar (SK yang menyangkut dirinya)
         abort_unless($canManage || ($me && SkLetterApproval::where('employee_id', $me->id)->exists()), 403);
 
@@ -82,6 +84,8 @@ class SkLetterController extends Controller
             ->select('status', DB::raw('COUNT(*) AS c'))->groupBy('status')->pluck('c', 'status');
 
         return view('pages.SkLetters.index', [
+            'view'       => $view,
+            'activities' => $view === 'activity' ? $this->activityLog($request) : null,
             'canManage' => $canManage,
             'canCreate' => $canManage,
             'sktypes'   => Sktype::orderBy('sk_name')->pluck('sk_name', 'id'),
@@ -93,6 +97,41 @@ class SkLetterController extends Controller
                 'my_turn'  => $me ? SkLetter::myTurnQuery($me)->count() : 0,
             ],
         ]);
+    }
+
+    /** Aktivitas alur SK (log_name "SkLetter"). Label untuk filter & tampilan. */
+    public const ACTIVITY_EVENTS = [
+        'submitted'     => 'Diajukan',
+        'step_approved' => 'Disetujui approver',
+        'approved'      => 'Sah (disetujui semua)',
+        'apply_failed'  => 'Gagal diterapkan ke karyawan',
+        'returned'      => 'Dikembalikan',
+        'cancelled'     => 'Dibatalkan',
+    ];
+
+    /**
+     * Riwayat aktivitas seluruh SK (ManageSkLetters).
+     * Hanya event alur; perubahan data mentah SK (created/updated) tidak ditampilkan.
+     */
+    private function activityLog(Request $request)
+    {
+        $event = $request->query('event');
+
+        return \Spatie\Activitylog\Models\Activity::query()
+            ->where('log_name', 'SkLetter')
+            ->where('subject_type', SkLetter::class)
+            ->whereIn('event', array_keys(self::ACTIVITY_EVENTS))
+            ->when($event && array_key_exists($event, self::ACTIVITY_EVENTS), fn($q) => $q->where('event', $event))
+            ->when($request->filled('q'), function ($q) use ($request) {
+                $t = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $request->query('q')) . '%';
+                $q->where('description', 'like', $t);
+            })
+            ->when($request->filled('company'), fn($q) => $q->whereIn('subject_id', SkLetter::where('company_id', $request->query('company'))->select('id')))
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('until'), fn($q) => $q->whereDate('created_at', '<=', $request->query('until')))
+            ->with(['subject:id,sk_number,title', 'causer.employee:id,employee_name'])
+            ->latest()->latest('id')
+            ->paginate(30)->withQueryString();
     }
 
     public function getSkLetters(Request $request)

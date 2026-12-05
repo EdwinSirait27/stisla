@@ -1,87 +1,69 @@
 <?php
 
 namespace App\Console\Commands;
-use Illuminate\Console\Command;
-use App\Models\Employee;
-use App\Models\Leavebalance;
 
+use App\Models\AnnualLeaveSetting;
+use App\Models\Leavebalance;
+use Illuminate\Console\Command;
+
+/**
+ * Memberi saldo Annual Leave tahun berjalan, sekali per karyawan per tahun kalender (dijadwalkan
+ * harian 23:10 di Kernel, jadi karyawan yang masa kerjanya baru cukup di tengah tahun ikut diberi
+ * malam itu juga). Jatah, masa kerja minimal, dan status yang dikecualikan diatur di halaman
+ * Pengaturan Annual Leave (AnnualLeaveSetting). Saldo yang sudah ada tidak pernah diubah.
+ */
 class GiveAnnualLeave extends Command
 {
-  protected $signature = 'leave:anniversary';
-    protected $description = 'Give annual leave on employee join date anniversary';
-  
-//   public function handle()
-// {
-//     $this->info("Running anniversary leave command...");
+    protected $signature = 'leave:anniversary {--dry-run : Tampilkan siapa yang akan diberi tanpa menyimpan}';
+    protected $description = 'Beri saldo Annual Leave tahun berjalan sesuai Pengaturan Annual Leave';
 
-//     // Ambil semua employee yang sudah kerja >= 1 tahun
-//     $employees = Employee::whereDate('join_date', '<=', now()->subYear())->get();
+    public function handle(): int
+    {
+        $setting = AnnualLeaveSetting::current();
+        $year    = now()->year;
+        $dry     = (bool) $this->option('dry-run');
 
-//     $this->info("Eligible employees: " . $employees->count());
+        $this->info(sprintf(
+            'Annual Leave %d: %s hari (%s hari untuk %d grading terpilih), masa kerja minimal %d bulan, dikecualikan: %s%s',
+            $year,
+            AnnualLeaveSetting::num($setting->regular_days),
+            AnnualLeaveSetting::num($setting->grading_days),
+            count($setting->gradingIds()),
+            $setting->min_tenure_months,
+            $setting->excluded() ? implode(', ', $setting->excluded()) : 'tidak ada',
+            $dry ? ' [dry run]' : ''
+        ));
 
-//     foreach ($employees as $emp) {
+        $given = 0;
+        $skipped = 0;
 
-//         // Cek apakah tahun ini sudah pernah diberi (anti double award)
-//         $existing = LeaveBalance::where('employee_id', $emp->id)
-//             ->where('leave_type_id', '019ab134-12f3-73ab-a003-d096b76b25f0') // annual
-//             ->where('year', now()->year)
-//             ->first();
+        $setting->eligibleQuery()
+            ->select('id', 'employee_name', 'grading_id')
+            ->whereNotExists(fn($q) => $q->from('leave_balances_tables')
+                ->whereColumn('leave_balances_tables.employee_id', 'employees_tables.id')
+                ->where('leave_balances_tables.leave_type_id', AnnualLeaveSetting::LEAVE_TYPE_ID)
+                ->where('leave_balances_tables.year', $year))
+            ->orderBy('id')
+            ->chunkById(200, function ($employees) use ($setting, $year, $dry, &$given, &$skipped) {
+                foreach ($employees as $emp) {
+                    $days = $setting->daysFor($emp);
+                    if ($dry) {
+                        $this->line("  akan diberi {$days} hari: {$emp->employee_name}");
+                        $given++;
+                        continue;
+                    }
 
-//         if ($existing) {
-//             $this->info("Already given this year: {$emp->employee_name}");
-//             continue;
-//         }
+                    // firstOrCreate: aman kalau command jalan dua kali bersamaan
+                    $balance = Leavebalance::firstOrCreate(
+                        ['employee_id' => $emp->id, 'leave_type_id' => AnnualLeaveSetting::LEAVE_TYPE_ID, 'year' => $year],
+                        ['balance_days' => $days]
+                    );
+                    $balance->wasRecentlyCreated ? $given++ : $skipped++;
+                }
+            });
 
-//         // Berikan jatah cuti tahunan 12 hari
-//         LeaveBalance::create([
-//             'employee_id' => $emp->id,
-//             'leave_type_id' => '019ab134-12f3-73ab-a003-d096b76b25f0',
-//             'balance_days' => 12,
-//             'year' => now()->year,
-//         ]);
+        $this->info(($dry ? 'Akan diberi: ' : 'Diberi: ') . $given . ($skipped ? ", sudah ada: {$skipped}" : '') . '.');
 
-//         $this->info("Leave awarded: {$emp->employee_name}");
-//     }
-
-//     $this->info("Anniversary leave processing completed.");
-// }
-public function handle()
-{
-    $this->info("Running anniversary leave command...");
-
-    // Ambil semua employee yang sudah kerja >= 1 tahun
-    $employees = Employee::whereDate('join_date', '<=', now()->subYear())->get();
-
-    $this->info("Eligible employees: " . $employees->count());
-
-    foreach ($employees as $emp) {
-
-        // Cek apakah tahun ini sudah pernah diberi (anti double award)
-        $existing = LeaveBalance::where('employee_id', $emp->id)
-            ->where('leave_type_id', '019ab134-12f3-73ab-a003-d096b76b25f0') // annual
-            ->where('year', now()->year)
-            ->first();
-
-        if ($existing) {
-            $this->info("Already given this year: {$emp->employee_name}");
-            continue;
-        }
-
-        // HITUNG BALANCE DENGAN KONDISI MANAGER
-        $balance = $emp->is_manager == 1 ? 15 : 12;
-
-        // Simpan
-        LeaveBalance::create([
-            'employee_id'  => $emp->id,
-            'leave_type_id' => '019ab134-12f3-73ab-a003-d096b76b25f0',
-            'balance_days' => $balance,
-            'year'         => now()->year,
-        ]);
-
-        $this->info("Leave awarded ({$balance} days): {$emp->employee_name}");
+        return self::SUCCESS;
     }
-
-    $this->info("Anniversary leave processing completed.");
-}
-
 }

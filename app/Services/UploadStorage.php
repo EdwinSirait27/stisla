@@ -26,6 +26,17 @@ class UploadStorage
     public const IMAGES    = ['jpg', 'jpeg', 'png', 'webp'];
     public const DOCUMENTS = ['pdf', 'doc', 'docx', 'xls', 'xlsx'];
 
+    /**
+     * Batas unggah foto karyawan (profil, absensi, KTP, KK) dalam KB. Dibuat longgar karena foto langsung
+     * dari kamera HP bisa 5-15 MB; yang tersimpan tetap kecil karena dikompres ImageCompressor
+     * (sisi terpanjang 1600px, JPEG 72). PHP upload_max_filesize / post_max_size dan nginx
+     * client_max_body_size harus ikut cukup besar (lihat public/.user.ini).
+     */
+    public const PHOTO_MAX_KB = 15360;
+
+    /** Gambar yang gagal dikompres hanya disimpan apa adanya kalau tidak lebih dari ini (byte). */
+    private const UNCOMPRESSED_MAX_BYTES = 2 * 1024 * 1024;
+
     /** Batas tanda tangan dari canvas (base64), setelah didekode. */
     private const SIGNATURE_MAX_BYTES = 1024 * 1024;
 
@@ -42,6 +53,14 @@ class UploadStorage
     {
         $packed = $this->compressor->compress($file, $keepAlpha);
         $this->assertAllowed($packed['extension'], $allowed, $file->getClientOriginalName(), $field);
+
+        // Kompresi gagal (mis. foto terlalu besar untuk memori server): file asli hanya boleh disimpan kalau kecil
+        if ($packed['method'] === 'none' && in_array($packed['extension'], self::IMAGES, true) && $packed['bytes'] > self::UNCOMPRESSED_MAX_BYTES) {
+            Log::warning('Upload rejected: image could not be compressed', ['bytes' => $packed['bytes'], 'field' => $field]);
+            throw ValidationException::withMessages([
+                $field => 'Foto tidak bisa diproses karena resolusinya terlalu besar. Coba foto ulang dengan resolusi kamera lebih kecil, atau kirim lewat screenshot.',
+            ]);
+        }
 
         return $this->write($packed, $folder, $baseName, $disk);
     }

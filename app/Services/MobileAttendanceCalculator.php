@@ -24,12 +24,6 @@ class MobileAttendanceCalculator
 {
     public const VALID_STATUSES = ['approved', 'approved_hr'];
 
-    /** Sama dengan FingerprintRecapCalculator: PH Minggu hangus di lokasi ini. */
-    private const STATIC_STORE_IDS = [
-        '019623ad-de58-7368-8873-e3cbff2b0aff',
-        '019963a7-cdb8-7002-b10b-163645c199d0',
-        '019a230d-6146-7001-848d-046ccdbdf163',
-    ];
 
     /**
      * @return array{total_hari_kerja:int, hadir:int, ph:int, toil:int, cuti_sakit:int, tidak_masuk:int, remarks:string}
@@ -69,8 +63,8 @@ class MobileAttendanceCalculator
         }
 
         // Public Holiday
-        $isStaticStore = in_array($employee->primaryStore()->value('stores_tables.id') ?? $employee->store_id, self::STATIC_STORE_IDS, true);
-        $phDates = $isDailyWorker ? [] : $rosters->where('day_type', 'Public Holiday')
+        $isStaticStore = \App\Models\PhSetting::voidsSunday($employee->primaryStore()->value('stores_tables.id') ?? $employee->store_id);
+        $phDates = !\App\Models\PhSetting::eligible($employee->status_employee) ? [] : $rosters->where('day_type', 'Public Holiday')
             ->map(fn($r) => $d($r->date))
             ->reject(fn($date) => $isStaticStore && Carbon::parse($date)->isSunday())
             ->values()->all();

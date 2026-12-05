@@ -86,15 +86,19 @@ class ContractController extends Controller
         return $at && Carbon::parse($at)->diffInMinutes(now()) < self::PASSWORD_WINDOW_MINUTES;
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $me = $this->me();
         $viewAll = $this->canViewAll();
+        // Tab Riwayat aktivitas seluruh kontrak: hanya ManageContracts
+        $tab = $this->canManage() && $request->query('tab') === 'activity' ? 'activity' : 'list';
         // Tanpa permission modul: hanya approver kontrak yang bisa membuka daftar (kontrak yang menyangkut dirinya)
         abort_unless($viewAll || ($me && Contract::where('approver_2', $me->id)->orWhere('approver_3', $me->id)->exists()), 403);
 
         $active = Contract::where('contract_status', 'Active');
         return view('pages.contract.contract', [
+            'tab'            => $tab,
+            'activities'     => $tab === 'activity' ? $this->activityLog($request) : null,
             'canManage'      => $this->canManage(),
             'viewAll'        => $viewAll,
             'stats'          => [
@@ -114,6 +118,38 @@ class ContractController extends Controller
             'departments'    => Departments::orderBy('department_name')->pluck('department_name', 'id'),
             'stores'         => Stores::orderBy('name')->pluck('name', 'id'),
         ]);
+    }
+
+    /** Jenis aktivitas kontrak (dicatat otomatis oleh model Contract, log_name "Contract"). */
+    public const ACTIVITY_EVENTS = [
+        'created' => 'Dibuat',
+        'updated' => 'Diubah (termasuk diajukan, disetujui, dikembalikan, diakhiri)',
+        'deleted' => 'Dihapus',
+    ];
+
+    /**
+     * Riwayat aktivitas seluruh kontrak (ManageContracts). Keterangan sudah menyembunyikan nominal gaji
+     * (Contract::getActivitylogOptions hanya menulis "Gaji diubah").
+     */
+    private function activityLog(Request $request)
+    {
+        $event = $request->query('event');
+
+        return Activity::query()
+            ->whereIn('log_name', ['Contract', 'contract'])
+            ->where('subject_type', Contract::class)
+            ->when($event && array_key_exists($event, self::ACTIVITY_EVENTS), fn($q) => $q->where('event', $event))
+            ->when($request->filled('q'), function ($q) use ($request) {
+                $t = '%' . str_replace(['%', '_'], ['\\%', '\\_'], $request->query('q')) . '%';
+                $q->where(fn($w) => $w->where('description', 'like', $t)
+                    ->orWhereIn('subject_id', Contract::whereHas('employee', fn($e) => $e->where('employee_name', 'like', $t)->orWhere('employee_pengenal', 'like', $t))->select('id')));
+            })
+            ->when($request->filled('company'), fn($q) => $q->whereIn('subject_id', Contract::where('company_id', $request->query('company'))->select('id')))
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('until'), fn($q) => $q->whereDate('created_at', '<=', $request->query('until')))
+            ->with(['subject:id,employee_id,contract_type', 'subject.employee:id,employee_name,employee_pengenal', 'causer.employee:id,employee_name'])
+            ->latest()->latest('id')
+            ->paginate(30)->withQueryString();
     }
 
     public function getContracts(Request $request)

@@ -32,7 +32,7 @@ class ToilSettingController extends Controller
 
         $history = collect();
         try {
-            $history = Activity::where('log_name', 'toil_setting')->with('causer')->latest()->limit(10)->get();
+            $history = Activity::where('log_name', 'toil_setting')->with('causer.employee:id,employee_name')->latest()->limit(10)->get();
         } catch (\Throwable $e) {
             // tabel activity_log belum ada
         }

@@ -138,11 +138,6 @@ public function index()
      *
      * Hasil disimpan ke: fingerprints_recap
      */
-    private const STATIC_STORE_IDS = [
-    '019623ad-de58-7368-8873-e3cbff2b0aff',
-    '019963a7-cdb8-7002-b10b-163645c199d0',
-    '019a230d-6146-7001-848d-046ccdbdf163',
-];
     public function recap(Request $request)
     {
           set_time_limit(300);      // ← tambah ini
@@ -381,7 +376,7 @@ if ($roster && $roster->day_type === 'Public Holiday') {
     $carbonDate     = Carbon::parse($date);
     $primaryStoreId = $employeePrimaryStores->get($employee->id);
 
-    if ($carbonDate->isSunday() && in_array($primaryStoreId, self::STATIC_STORE_IDS)) {
+    if ($carbonDate->isSunday() && \App\Models\PhSetting::voidsSunday($primaryStoreId)) {
         $isPHOnSunday = true;
         Log::info("Recap: PH on Sunday voided for employee {$employee->id} on {$date} (store: {$primaryStoreId})");
     }

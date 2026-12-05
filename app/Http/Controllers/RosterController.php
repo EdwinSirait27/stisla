@@ -43,7 +43,7 @@ class RosterController extends Controller
         ], 422);
     }
 
-    private function allowedDayTypes(?string $statusEmployee): array
+    private function baseDayTypes(?string $statusEmployee): array
     {
         $status = strtoupper($statusEmployee ?? '');
         if ($status === 'DW') {
@@ -55,6 +55,16 @@ class RosterController extends Controller
         }
 
         return ['Work', 'Off', 'Public Holiday', 'Leave', 'Cuti Melahirkan', 'Sick', 'TOIL Off'];
+    }
+
+    /** Public Holiday hanya untuk status yang mendapat PH (PH Setting); jenis lain tetap per status. */
+    private function allowedDayTypes(?string $statusEmployee): array
+    {
+        $types = array_values(array_diff($this->baseDayTypes($statusEmployee), ['Public Holiday']));
+        if (\App\Models\PhSetting::eligible($statusEmployee)) {
+            array_splice($types, 2, 0, ['Public Holiday']);
+        }
+        return $types;
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -984,7 +994,7 @@ if ($hasStore) {
     // ─────────────────────────────────────────────────────────────
     private function isStaticStore(?string $storeId): bool
     {
-        return in_array($storeId ?? '', PublicHoliday::STATIC_STORE_IDS);
+        return \App\Models\PhSetting::voidsSunday($storeId);
     }
 
     private function primaryStoreIdOf(Employee $employee): ?string
@@ -1064,7 +1074,7 @@ if ($hasStore) {
      */
     private function isEligibleForPH(?string $statusEmployee): bool
     {
-        return !in_array(strtoupper($statusEmployee ?? ''), ['DW']);
+        return \App\Models\PhSetting::eligible($statusEmployee); // status tanpa PH diatur di PH Setting
     }
 
     public function bulkAssign(Request $request)

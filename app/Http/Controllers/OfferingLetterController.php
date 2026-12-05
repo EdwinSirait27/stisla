@@ -84,11 +84,14 @@ class OfferingLetterController extends Controller
         $base = fn() => $this->scope($request)(OfferingLetter::query());
         $view = $request->query('view', !$viewAll && $approve && OfferingLetterService::myTurnQuery($me)->exists() ? 'my_turn' : '');
         if ($view === 'my_turn' && !$approve) $view = '';
+        if ($view === 'activity' && !$viewAll) $view = '';
 
         $list = $base()->with(['company:id,name', 'approvals.employee:id,employee_name'])
             ->when($view === 'my_turn' && $approve, fn($q) => $q->whereIn('id', OfferingLetterService::myTurnQuery($me)->select('id')))
             ->when(in_array($view, ['Draft', 'Pending', 'Revision', 'Issued', 'Cancelled'], true), fn($q) => $q->where('status', $view))
             ->when($view === '', fn($q) => $q->where('status', '!=', 'Cancelled'))
+            // Riwayat aktivitas tidak menampilkan daftar surat (lihat $activities)
+            ->when($view === 'activity', fn($q) => $q->whereRaw('1 = 0'))
             ->when($request->filled('type'), fn($q) => $q->where('letter_type', $request->query('type')))
             ->when($request->filled('company'), fn($q) => $q->where('company_id', $request->query('company')))
             ->when($request->filled('q'), function ($q) use ($request) {
@@ -118,7 +121,47 @@ class OfferingLetterController extends Controller
                 'issued'  => (int) ($byStatus['Issued'] ?? 0),
             ],
             'companies' => $viewAll ? Company::orderBy('name')->pluck('name', 'id') : collect(),
+            'activities' => $view === 'activity' ? $this->activityLog($request) : null,
         ]);
+    }
+
+    /** Aktivitas alur offering letter (log_name "offering_letter"). Label untuk filter & tampilan. */
+    public const ACTIVITY_EVENTS = [
+        'submitted'         => 'Diajukan',
+        'step_approved'     => 'Disetujui approver',
+        'issued'            => 'Terbit',
+        'returned'          => 'Dikembalikan',
+        'cancelled'         => 'Dibatalkan',
+        'delivery_updated'  => 'Data pengiriman diubah',
+        'sent_to_candidate' => 'Dikirim ke kandidat',
+        'signed_uploaded'   => 'PDF bertanda tangan diunggah',
+        'employee_linked'   => 'Dihubungkan ke karyawan',
+        'transferred'       => 'Dipindahkan ke karyawan',
+    ];
+
+    /**
+     * Riwayat aktivitas seluruh offering letter (ManageOfferingLetter).
+     * Hanya event alur; perubahan data mentah (created/updated) tidak ditampilkan.
+     */
+    private function activityLog(Request $request)
+    {
+        $event = $request->query('event');
+
+        return Activity::query()
+            ->where('log_name', 'offering_letter')
+            ->where('subject_type', OfferingLetter::class)
+            ->whereIn('event', array_keys(self::ACTIVITY_EVENTS))
+            ->when($event && array_key_exists($event, self::ACTIVITY_EVENTS), fn($q) => $q->where('event', $event))
+            ->when($request->filled('q'), function ($q) use ($request) {
+                $t = '%' . str_replace(['%', '_'], ['\%', '\_'], $request->query('q')) . '%';
+                $q->where('description', 'like', $t);
+            })
+            ->when($request->filled('company'), fn($q) => $q->whereIn('subject_id', OfferingLetter::where('company_id', $request->query('company'))->select('id')))
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('until'), fn($q) => $q->whereDate('created_at', '<=', $request->query('until')))
+            ->with(['subject:id,letter_number,candidate_name', 'causer.employee:id,employee_name'])
+            ->latest()->latest('id')
+            ->paginate(30)->withQueryString();
     }
 
     private function formData(?OfferingLetter $letter = null): array

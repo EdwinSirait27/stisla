@@ -62,7 +62,7 @@
                     @unless ($annualLeave)
                         <p class="pr-note is-warn">
                             @if ($isNewbie)
-                                Anda belum genap 1 tahun bekerja, jadi saldo cuti tahunan belum tersedia.
+                                Masa kerja Anda belum {{ \App\Models\AnnualLeaveSetting::current()->min_tenure_months }} bulan, jadi saldo cuti tahunan belum tersedia.
                             @else
                                 Saldo cuti tahunan belum tersedia untuk tahun ini. Hubungi HR.
                             @endif

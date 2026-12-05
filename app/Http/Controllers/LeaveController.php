@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AnnualLeaveSetting;
 use App\Models\Company;
 use App\Models\Departments;
 use App\Models\Employee;
@@ -13,6 +14,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Spatie\Activitylog\Models\Activity;
 use Yajra\DataTables\DataTables;
 
 /**
@@ -69,6 +71,18 @@ class LeaveController extends Controller
         $ids = $this->allowedEmployeeIds($scope);
 
         return $ids === null ? $query : $query->whereIn($column, $ids ?: ['00000000-0000-0000-0000-000000000000']);
+    }
+
+    /** ID karyawan disamarkan di URL (pola sama dengan halaman lain). */
+    public static function hashId(string $id): string
+    {
+        return substr(hash('sha256', $id . env('APP_KEY')), 0, 8);
+    }
+
+    /** Boleh membuka halaman Saldo cuti per karyawan (permission ViewLeaveBalanceEmployee). */
+    public static function canOpenEmployee(): bool
+    {
+        return (bool) auth()->user()?->can('ViewLeaveBalanceEmployee');
     }
 
     private function year(Request $request): int
@@ -197,9 +211,12 @@ class LeaveController extends Controller
         };
 
         $num = fn($v) => rtrim(rtrim(number_format((float) $v, 1, ',', '.'), '0'), ',');
+        $canOpen = self::canOpenEmployee();
 
         return DataTables::of($query)
-            ->addColumn('employee_cell', fn($e) => '<span class="pr-cell-name">' . e($e->employee_name) . '</span>'
+            ->addColumn('employee_cell', fn($e) => ($canOpen
+                    ? '<a class="pr-cell-name lv-emp-link" href="' . e(route('leave.list.employee', self::hashId($e->id)) . '?year=' . $year) . '">' . e($e->employee_name) . '</a>'
+                    : '<span class="pr-cell-name">' . e($e->employee_name) . '</span>')
                 . '<span class="pr-cell-sub">' . e(collect([$e->employee_pengenal, $e->status_employee])->filter()->implode(', ')) . '</span>')
             ->addColumn('place', fn($e) => '<span class="pr-cell-name">' . e($e->store_name ?? '-') . '</span><span class="pr-cell-sub">' . e(collect([$e->department_name, $e->company_name])->filter()->implode(', ') ?: '-') . '</span>')
             ->addColumn('entitled_fmt', fn($e) => $e->types ? $num($e->entitled_days) : '<span class="status-badge is-draft">Belum ada saldo</span>')
@@ -278,5 +295,155 @@ class LeaveController extends Controller
             ->orderColumn('created_fmt', 'leave_requests.created_at $1')
             ->rawColumns(['employee_cell', 'date_fmt', 'status_fmt', 'reason_fmt', 'created_fmt'])
             ->make(true);
+    }
+
+    // ── Saldo cuti per karyawan ───────────────────────────────────
+
+    /**
+     * Rincian saldo cuti satu karyawan: semua jenis cuti di satu tahun, kenapa Annual Leave-nya sebanyak itu
+     * (aturan AnnualLeaveSetting), dan mutasi saldo (dibuat, koreksi HR, diajukan, ditolak/dikembalikan).
+     * Route: permission ViewLeaveBalanceEmployee. Karyawan yang boleh dibuka: cakupan leave.list.* (tanpa itu: diri sendiri).
+     */
+    public function employee(Request $request, string $hashedId)
+    {
+        $scope = $this->scope() ?? 'self';
+        $allowed = $this->allowedEmployeeIds($scope);
+
+        $id = collect($allowed ?? Employee::query()->pluck('id')->all())
+            ->first(fn($eid) => hash_equals(self::hashId((string) $eid), $hashedId));
+        abort_if(!$id, 404, 'Karyawan tidak ditemukan atau di luar cakupan Anda.');
+
+        $emp = Employee::with(['grading:id,grading_name,grading_code', 'primaryStore:stores_tables.id,name', 'primaryDepartment:departments_tables.id,department_name',
+                'primaryPosition', 'atasanList:employees_tables.id,employee_name'])
+            ->findOrFail($id);
+
+        $year  = $this->year($request);
+        $years = Leavebalance::where('employee_id', $emp->id)->distinct()->pluck('year')
+            ->push((int) now()->year)->push($year)->unique()->sortDesc()->values();
+
+        $balances = Leavebalance::with('leaves:id,name,is_special,is_active')
+            ->where('employee_id', $emp->id)->where('year', $year)->get();
+        $requests = Leaverequest::with('approver:id,employee_name')
+            ->whereIn('leave_balance_id', $balances->pluck('id'))
+            ->orderByDesc('start_date')->get();
+        $corrections = Activity::where('log_name', 'leave_balance')
+            ->where('subject_type', Leavebalance::class)
+            ->whereIn('subject_id', $balances->pluck('id'))
+            ->with('causer.employee:id,employee_name')->orderBy('created_at')->get();
+
+        $canEdit = (bool) auth()->user()?->can('ManageLeavesbalance');
+        $rows = $balances->map(function (Leavebalance $b) use ($requests, $corrections, $canEdit) {
+            $mine = $requests->where('leave_balance_id', $b->id);
+            $pending  = (float) $mine->where('status', 'Pending')->sum('total_days');
+            $approved = (float) $mine->where('status', 'Approved')->sum('total_days');
+            $left     = (float) $b->balance_days;
+            $entitled = $left + $pending + $approved;
+
+            // Mutasi: saldo awal diturunkan dari sisa + terpakai - koreksi, supaya urutannya selalu berakhir di sisa sekarang
+            $events = collect();
+            $corr = $corrections->where('subject_id', $b->id);
+            foreach ($corr as $c) {
+                $old = (float) data_get($c->properties, 'old');
+                $new = (float) data_get($c->properties, 'new');
+                $by = $c->causer?->employee?->employee_name ?? $c->causer?->username;
+                $events->push(['at' => $c->created_at, 'delta' => $new - $old, 'kind' => 'correction',
+                    'text' => 'Dikoreksi' . ($by ? ' oleh ' . $by : '') . ': sisa ' . AnnualLeaveSetting::num($old) . ' menjadi ' . AnnualLeaveSetting::num($new) . ' hari']);
+            }
+            foreach ($mine as $r) {
+                $range = Carbon::parse($r->start_date)->locale('id')->translatedFormat('j M') . (Carbon::parse($r->start_date)->isSameDay(Carbon::parse($r->end_date)) ? '' : ' sampai ' . Carbon::parse($r->end_date)->locale('id')->translatedFormat('j M'));
+                $events->push(['at' => $r->created_at, 'delta' => -(float) $r->total_days, 'kind' => 'request', 'text' => "Diajukan untuk {$range}"]);
+                if ($r->status === 'Rejected') {
+                    $events->push(['at' => $r->updated_at, 'delta' => (float) $r->total_days, 'kind' => 'refund', 'text' => "Ditolak, saldo dikembalikan ({$range})"]);
+                }
+            }
+            $start = $entitled - $events->where('kind', 'correction')->sum('delta');
+            $events = $events->sortBy(fn($e) => $e['at']?->timestamp ?? 0)->values()
+                ->prepend(['at' => $b->created_at, 'delta' => $start, 'kind' => 'created', 'text' => 'Saldo dibuat']);
+            $run = 0;
+            $events = $events->map(function ($e) use (&$run) { $run += $e['delta']; return $e + ['after' => $run]; });
+
+            return [
+                'id'        => $b->id,
+                'type'      => $b->leaves?->name ?? '-',
+                'is_annual' => $b->leave_type_id === AnnualLeaveSetting::LEAVE_TYPE_ID,
+                'special'   => (bool) $b->leaves?->is_special,
+                'active'    => (bool) ($b->leaves?->is_active ?? true),
+                'created'   => $b->created_at,
+                'entitled'  => $entitled,
+                'start'     => $start,
+                'approved'  => $approved,
+                'pending'   => $pending,
+                'left'      => $left,
+                'events'    => $events,
+                'corrected' => $corr->isNotEmpty(),
+                'edit_url'  => $canEdit ? route('Leavesbalance.edit', self::hashId($b->id)) : null,
+            ];
+        })->sortByDesc('is_annual')->values();
+
+        return view('pages.leave-list.employee', [
+            'emp'      => $emp,
+            'year'     => $year,
+            'years'    => $years,
+            'rows'     => $rows,
+            'requests' => $requests,
+            'typeOf'   => $balances->mapWithKeys(fn($b) => [$b->id => $b->leaves?->name ?? '-']),
+            'annual'   => $this->annualExplain($emp, $rows->firstWhere('is_annual', true), $year),
+            'isSelf'   => auth()->user()?->employee_id === $emp->id,
+            'scope'    => $scope,
+            'canEdit'  => $canEdit,
+        ]);
+    }
+
+    /**
+     * Langkah yang sama dengan leave:anniversary (AnnualLeaveSetting::eligibleQuery + daysFor) untuk satu karyawan,
+     * memakai pengaturan yang berlaku sekarang.
+     */
+    private function annualExplain(Employee $emp, ?array $annual, int $year): array
+    {
+        $s = AnnualLeaveSetting::current();
+        $status = $emp->status_employee ? strtoupper($emp->status_employee) : null;
+        $rawJoin = $emp->getRawOriginal('join_date');
+        $join = $rawJoin ? Carbon::parse($rawJoin)->startOfDay() : null;
+        $eligibleOn = $join?->copy()->addMonthsNoOverflow((int) $s->min_tenure_months);
+        $days = $s->daysFor($emp);
+        $graded = in_array($emp->grading_id, $s->gradingIds(), true);
+        $gradeName = $emp->grading?->grading_name;
+        $statusLabel = AnnualLeaveSetting::STATUS_OPTIONS[$status] ?? ($emp->status_employee ?: 'kosong');
+
+        $steps = [];
+        $stop = false;
+        $add = function (string $key, string $q, ?bool $ok, string $a) use (&$steps, &$stop) {
+            $state = $stop ? 'skip' : ($ok === null ? 'info' : ($ok ? 'pass' : 'fail'));
+            $steps[] = compact('key', 'q', 'a', 'state');
+            if ($ok === false) $stop = true;
+        };
+        $add('active', 'Status karyawan Active?', $emp->status === 'Active' && !$emp->deleted_at,
+            $emp->status === 'Active' ? 'Active.' : "Status sekarang {$emp->status}; hanya karyawan Active yang diberi.");
+        $add('status', 'Status kepegawaian tidak dikecualikan?', !$status || !in_array($status, $s->excluded(), true),
+            "Status kepegawaian: {$statusLabel}." . ($status && in_array($status, $s->excluded(), true) ? ' Status ini dicentang di Status tanpa jatah.' : ''));
+        $add('tenure', 'Masa kerja minimal ' . $s->min_tenure_months . ' bulan?', $join ? $eligibleOn->lte(today()) : false,
+            $join ? 'Bergabung ' . $join->locale('id')->translatedFormat('j F Y') . ', cukup pada ' . $eligibleOn->locale('id')->translatedFormat('j F Y') . '.' : 'Tanggal bergabung kosong; lengkapi di data karyawan.');
+        $add('balance', "Sudah punya saldo Annual Leave {$year}?", null,
+            $annual ? 'Sudah, dibuat ' . ($annual['created']?->locale('id')->translatedFormat('j F Y') ?? 'tanggal tidak tercatat') . '. Satu saldo per tahun, tidak dibuat ulang.' : 'Belum. Dibuat malam jam 23:10 setelah semua langkah di atas lolos.');
+        $add('days', 'Berapa harinya?', null,
+            ($graded ? "Grading {$gradeName} dicentang: " : ($gradeName ? "Grading {$gradeName} tidak dicentang: " : 'Belum punya grading: ')) . AnnualLeaveSetting::num($days) . ' hari menurut pengaturan sekarang.');
+
+        // Proyeksi saldo berikutnya
+        $eligibleNow = $emp->status === 'Active' && (!$status || !in_array($status, $s->excluded(), true)) && $join;
+        $next = null;
+        if ($eligibleNow) {
+            $nextYear = (int) now()->year + ($annual && $year >= now()->year ? 1 : 0);
+            $when = Carbon::create($nextYear, 1, 1);
+            if ($eligibleOn->gt($when)) $when = $eligibleOn->copy();
+            $next = ['year' => $when->year, 'date' => $when, 'days' => $days];
+        }
+
+        return [
+            'steps'    => $steps,
+            'days'     => $days,
+            'next'     => $next,
+            'mismatch' => $annual && abs($annual['start'] - $days) > 0.001 ? $annual['start'] : null,
+            'setting'  => $s,
+        ];
     }
 }

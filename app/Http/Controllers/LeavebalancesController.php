@@ -95,12 +95,14 @@ class LeavebalancesController extends Controller
             return redirect()->route('pages.Leavesbalance')->with('error', 'ID tidak valid.');
         }
         $validatedData = $request->validate([
-            'balance_days' => ['required', 'string', 'max:255', new NoXSSInput()],
-
+            'balance_days' => ['required', 'numeric', 'between:0,365', 'multiple_of:0.5'],
         ], [
-            'balance_days.required' => 'balance days wajib diisi.',
-            'balance_days.string' => 'balance days hanya boleh berupa teks.',
+            'balance_days.required'    => 'Sisa saldo wajib diisi.',
+            'balance_days.numeric'     => 'Sisa saldo harus angka.',
+            'balance_days.between'     => 'Sisa saldo antara 0 sampai 365 hari.',
+            'balance_days.multiple_of' => 'Sisa saldo kelipatan 0,5 hari.',
         ]);
+        $old = (float) $balance->balance_days;
 
         $balanceData = [
             'balance_days' => $validatedData['balance_days'],
@@ -108,6 +110,14 @@ class LeavebalancesController extends Controller
         ];
         DB::beginTransaction();
         $balance->update($balanceData);
+        // Dicatat supaya halaman Saldo cuti per karyawan bisa menampilkan koreksi di mutasi saldo
+        if ($old !== (float) $balanceData['balance_days']) {
+            activity('leave_balance')
+                ->performedOn($balance)
+                ->causedBy(Auth::user())
+                ->withProperties(['old' => $old, 'new' => (float) $balanceData['balance_days'], 'year' => $balance->year, 'leave_type_id' => $balance->leave_type_id])
+                ->log('Saldo cuti dikoreksi');
+        }
         DB::commit();
 
         return redirect()->route('pages.Leavesbalance')->with('success', 'Leave Balance updated successfully.');

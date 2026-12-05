@@ -38,8 +38,15 @@
 
             <div class="lt-grid">
                 <div class="emp-sections">
+                    @unless ($isAnnual)
+                        <p class="lg-intro">
+                            <strong>Cara mengisi:</strong> isi nama dan jatah hari per tahun, lalu tentukan apakah cuti ini punya syarat.
+                            Karyawan hanya bisa mengajukan kalau punya saldonya, dan saldo hanya dibuat untuk <strong>cuti khusus</strong> (centang <em>Cuti ini punya syarat</em>).
+                            Panel <em>Setelah disimpan</em> di bawah menjelaskan apa yang terjadi berikutnya.
+                        </p>
+                    @endunless
                     @if ($isAnnual)
-                        <p class="lt-callout">Annual Leave dibagikan otomatis oleh command <code>leave:anniversary</code> setiap hari jam 23:10, 12 hari per tahun (15 untuk manager). Jatah di form ini tidak dipakai command itu, dan jenis cuti ini tidak bisa dijadikan khusus atau dinonaktifkan.</p>
+                        <p class="lt-callout">Annual Leave dibagikan otomatis oleh command <code>leave:anniversary</code> setiap malam jam 23:10: {{ \App\Models\AnnualLeaveSetting::num(\App\Models\AnnualLeaveSetting::current()->regular_days) }} hari per tahun ({{ \App\Models\AnnualLeaveSetting::num(\App\Models\AnnualLeaveSetting::current()->grading_days) }} untuk grading terpilih). Jatah, grading, masa kerja minimal, dan status yang berhak diatur di @can('ManageAnnualLeaveSetting')<a href="{{ route('annualleavesetting.index') }}">Pengaturan Annual Leave</a>@else Pengaturan Annual Leave @endcan, bukan di form ini. Jenis cuti ini tidak bisa dijadikan khusus atau dinonaktifkan.</p>
                     @endif
 
                     {{-- 1. Dasar --}}
@@ -56,8 +63,8 @@
                                 <label for="default_balance">Jatah saldo per tahun</label>
                                 <div class="lt-suffix"><input type="number" id="default_balance" name="default_balance" min="0.5" max="365" step="0.5" value="{{ $val('default_balance') !== null ? $days($val('default_balance')) : '' }}" class="emp-input @error('default_balance') is-invalid @enderror" placeholder="Mis. 90"><span>hari</span></div>
                                 <span class="emp-help">
-                                    @if ($isAnnual) Tidak dipakai: Annual Leave diatur oleh leave:anniversary.
-                                    @else Dipakai <code>leave:generate-special</code> untuk membuat saldo cuti khusus. @endif
+                                    @if ($isAnnual) Tidak dipakai: jatah Annual Leave diatur di Pengaturan Annual Leave.
+                                    @else Saldo yang diberikan ke tiap karyawan yang berhak, sekali per tahun. Wajib untuk cuti khusus; diisi berapa pun, cuti biasa tidak mendapat saldo. @endif
                                 </span>
                                 @error('default_balance')<span class="emp-error">{{ $message }}</span>@enderror
                             </div>
@@ -153,8 +160,24 @@
                         </div>
                     </section>
 
+                    <section class="pr-panel" aria-labelledby="h-after">
+                        <div class="pr-panel-head">
+                            <div>
+                                <h2 class="pr-panel-title" id="h-after">Setelah disimpan</h2>
+                                <span class="pr-panel-sub">Alur jenis cuti ini dari saldo sampai roster. Berubah mengikuti isian di atas.</span>
+                            </div>
+                        </div>
+                        <ol class="lg-flow" id="after-flow" aria-live="polite">
+                            <li class="lg-step" id="af-balance"><div><h3>Saldo dibuat</h3><p></p></div></li>
+                            <li class="lg-step"><div><h3>Karyawan memilih cuti ini di form pengajuan</h3><p>Hanya muncul untuk karyawan yang punya saldonya dan selama jenis cuti ini aktif.</p></div></li>
+                            <li class="lg-step" id="af-check"><div><h3>Sistem mengecek pengajuan</h3><p></p></div></li>
+                            <li class="lg-step" id="af-cut"><div><h3>Saldo dipotong</h3><p></p></div></li>
+                            <li class="lg-step" id="af-roster"><div><h3>Atasan menyetujui</h3><p></p></div></li>
+                        </ol>
+                    </section>
+
                     <div class="emp-savebar">
-                        <span>{{ $isEdit ? 'Aturan baru berlaku untuk pengajuan berikutnya, pengajuan lama tidak berubah.' : 'Cuti khusus perlu leave:generate-special setelah disimpan agar karyawan punya saldo.' }}</span>
+                        <span>{{ $isEdit ? 'Aturan baru berlaku untuk pengajuan berikutnya, pengajuan lama dan saldo yang sudah ada tidak berubah.' : 'Setelah disimpan, saldo cuti khusus dibuat lewat leave:generate-special (lihat Setelah disimpan).' }}</span>
                         <a href="{{ route('pages.Leavestype') }}" class="pr-btn">Batal</a>
                         <button type="submit" class="pr-btn pr-btn-primary"><i class="fas fa-floppy-disk" aria-hidden="true"></i> {{ $isEdit ? 'Simpan perubahan' : 'Simpan jenis cuti' }}</button>
                     </div>
@@ -164,7 +187,7 @@
                 <aside class="pr-panel lt-aside" aria-labelledby="h-sum">
                     <div class="pr-panel-head"><h2 class="pr-panel-title" id="h-sum">Siapa yang bisa mengajukan</h2></div>
                     <div class="lt-eligible">
-                        <strong id="sum-count">–</strong>
+                        <strong id="sum-count">Menghitung</strong>
                         <span id="sum-of">karyawan aktif</span>
                         <div class="lt-meter" aria-hidden="true"><i id="sum-bar"></i></div>
                     </div>

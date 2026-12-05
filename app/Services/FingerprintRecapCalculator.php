@@ -218,11 +218,6 @@ class FingerprintRecapCalculator
     private const TOLERANSI_TINGGI_MENIT = 10;
     private const TOLERANSI_NORMAL_MENIT = 5;
 
-    private const STATIC_STORE_IDS = [
-        '019623ad-de58-7368-8873-e3cbff2b0aff',
-        '019963a7-cdb8-7002-b10b-163645c199d0',
-        '019a230d-6146-7001-848d-046ccdbdf163',
-    ];
 
     public function calculate($employees, string $startDate, string $endDate)
     {
@@ -297,12 +292,12 @@ class FingerprintRecapCalculator
                 ? self::TOLERANSI_TINGGI_MENIT
                 : self::TOLERANSI_NORMAL_MENIT;
 
-            $eligibleForPH   = !in_array($statusEmp, ['DW']);
+            $eligibleForPH   = \App\Models\PhSetting::eligible($statusEmp); // PH Setting
             $eligibleForCuti = !in_array($statusEmp, ['DW', 'ON JOB TRAINING']);
 
             // ── Cek apakah employee di static store (PH Minggu hangus) ──
             $primaryStoreId = $employeePrimaryStoreIds->get($employee->id);
-            $isStaticStore  = in_array($primaryStoreId, self::STATIC_STORE_IDS);
+            $isStaticStore  = \App\Models\PhSetting::voidsSunday($primaryStoreId);
 
             $rosterAllDates    = $employeeRosters->pluck('date')
                 ->map(fn($d) => Carbon::parse($d)->toDateString())

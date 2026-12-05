@@ -42,6 +42,16 @@
                 </dl>
             </section>
 
+            @if ($canManage)
+                <nav class="sk-flags" aria-label="Tampilan kontrak" style="margin-bottom:var(--pr-space-sm)">
+                    <a href="{{ route('contract') }}" class="pr-btn pr-btn-sm {{ $tab === 'list' ? 'pr-btn-primary' : '' }}" @if ($tab === 'list') aria-current="page" @endif>Daftar kontrak</a>
+                    <a href="{{ route('contract', ['tab' => 'activity']) }}" class="pr-btn pr-btn-sm {{ $tab === 'activity' ? 'pr-btn-primary' : '' }}" @if ($tab === 'activity') aria-current="page" @endif>Riwayat aktivitas</a>
+                </nav>
+            @endif
+
+            @if ($tab === 'activity')
+                @include('pages.contract._activity')
+            @else
             <section class="pr-panel" aria-labelledby="ct-title">
                 <div class="pr-panel-head">
                     <div>
@@ -102,10 +112,18 @@
                     </table>
                 </div>
             </section>
+            @endif
         </section>
     </div>
 @endsection
 
+@if ($tab === 'activity')
+@push('scripts')
+    <script>
+        document.querySelectorAll('.ct-activity-filters select').forEach(el => el.addEventListener('change', () => el.form.submit()));
+    </script>
+@endpush
+@else
 @push('scripts')
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
@@ -176,3 +194,4 @@
         });
     </script>
 @endpush
+@endif

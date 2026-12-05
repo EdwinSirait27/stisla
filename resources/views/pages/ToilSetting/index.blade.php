@@ -1524,7 +1524,7 @@
                 ['checkin_early_minutes', 'menit', 1, 0, 240, 'Check-in lembur di aplikasi mobile paling cepat sekian menit sebelum jam mulai lembur.'],
             ]],
         ];
-        $lastBy = $setting->updatedBy?->name;
+        $lastBy = $setting->updatedBy?->employee?->employee_name ?? $setting->updatedBy?->username;
     @endphp
     <div class="main-content pr">
         <section class="section">
@@ -1540,6 +1540,9 @@
                         @endif
                         Tanda {!! $req !!} wajib diisi.
                     </p>
+                </div>
+                <div class="pr-actions">
+                    <a href="{{ route('toilsetting.rates.index') }}" class="pr-btn"><i class="fas fa-money-bill-wave" aria-hidden="true"></i> Rate lembur per company</a>
                 </div>
             </header>
 
@@ -1634,7 +1637,7 @@
                                     @php($new = $log->properties['attributes'] ?? [])
                                     <tr>
                                         <td class="ts-when">{{ $log->created_at->locale('id')->translatedFormat('j M Y, H:i') }}</td>
-                                        <td class="ts-who">{{ $log->causer?->name ?? 'Sistem' }}</td>
+                                        <td class="ts-who">{{ $log->causer?->employee?->employee_name ?? $log->causer?->username ?? 'Sistem' }}</td>
                                         <td>
                                             @foreach ($new as $key => $to)
                                                 <div>{{ $labels[$key] ?? $key }}: {{ $num($old[$key] ?? 0) }} menjadi <strong>{{ $num($to) }}</strong></div>

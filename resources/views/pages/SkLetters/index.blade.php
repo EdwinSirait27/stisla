@@ -42,6 +42,16 @@
                 </dl>
             </section>
 
+            @if ($canManage)
+                <nav class="sk-flags" aria-label="Tampilan SK" style="margin-bottom:var(--pr-space-sm)">
+                    <a href="{{ route('SkLetters') }}" class="pr-btn pr-btn-sm {{ $view === 'list' ? 'pr-btn-primary' : '' }}" @if ($view === 'list') aria-current="page" @endif>Daftar SK</a>
+                    <a href="{{ route('SkLetters', ['view' => 'activity']) }}" class="pr-btn pr-btn-sm {{ $view === 'activity' ? 'pr-btn-primary' : '' }}" @if ($view === 'activity') aria-current="page" @endif>Riwayat aktivitas</a>
+                </nav>
+            @endif
+
+            @if ($view === 'activity')
+                @include('pages.SkLetters._activity')
+            @else
             <section class="pr-panel" aria-labelledby="sk-title">
                 <div class="pr-panel-head">
                     <div>
@@ -104,10 +114,18 @@
                     </table>
                 </div>
             </section>
+            @endif
         </section>
     </div>
 @endsection
 
+@if ($view === 'activity')
+@push('scripts')
+    <script>
+        document.querySelectorAll('.sk-activity-filters select').forEach(el => el.addEventListener('change', () => el.form.submit()));
+    </script>
+@endpush
+@else
 @push('scripts')
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
@@ -188,3 +206,4 @@
         });
     </script>
 @endpush
+@endif

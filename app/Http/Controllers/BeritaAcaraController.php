@@ -84,7 +84,7 @@ class BeritaAcaraController extends Controller
 
         // Tab pribadi (persetujuan, ajuan, tembusan): CreateBeritaAcara. Tab Semua: ManageBeritaAcara.
         $tabs = $canCreatePerm ? ['approval', 'mine', 'cc'] : [];
-        if ($canAll) $tabs[] = 'all';
+        if ($canAll) array_push($tabs, 'all', 'activity');
         abort_if(!$tabs, 403, 'Daftar berita acara butuh permission CreateBeritaAcara atau ManageBeritaAcara. Berita acara yang menunggu persetujuan Anda tetap bisa dibuka dari dashboard atau email.');
         $tab = in_array($request->query('tab'), $tabs, true) ? $request->query('tab') : $tabs[0];
 
@@ -93,6 +93,8 @@ class BeritaAcaraController extends Controller
             'mine'     => fn() => $this->baQuery()->where('employee_id', $me->id),
             'cc'       => fn() => $this->baQuery()->whereHas('recipients', fn($q) => $q->where('employee_id', $me->id))->where('status', '!=', 'cancelled'),
             'all'      => fn() => $this->baQuery(),
+            // Tab Riwayat aktivitas tidak menampilkan daftar berita acara (lihat $activities)
+            'activity' => fn() => $this->baQuery()->whereRaw('1 = 0'),
         ];
 
         $counts = [
@@ -152,12 +154,50 @@ class BeritaAcaraController extends Controller
         $unread = DocumentRecipient::where('employee_id', $me->id)->whereNull('read_at')->whereIn('document_id', $ids)->pluck('document_id')->flip();
 
         return view('pages.BeritaAcara.index', compact('tab', 'tabs', 'counts', 'documents', 'current', 'progress', 'unread', 'status', 'sort', 'me', 'overall') + [
+            'activities' => $tab === 'activity' ? $this->activityLog($request) : null,
             'canCreate'  => $canCreatePerm && $this->typesFor($me)->isNotEmpty(),
             'canAll'     => $canAll,
             'stuckDays'  => self::STUCK_DAYS,
             'types'      => $canAll ? Documenttypes::where('requires_approval', true)->orderBy('document_name')->pluck('document_name', 'id') : collect(),
             'companies'  => $canAll ? \App\Models\Company::orderBy('name')->pluck('name', 'id') : collect(),
         ]);
+    }
+
+    /** Aktivitas yang dicatat alur berita acara (log_name "document"). Label untuk filter & tampilan. */
+    public const ACTIVITY_EVENTS = [
+        'submitted'     => 'Diajukan',
+        'resubmitted'   => 'Diajukan ulang',
+        'step_approved' => 'Disetujui approver',
+        'approved'      => 'Sah (disetujui semua)',
+        'returned'      => 'Dikembalikan',
+        'cancelled'     => 'Dibatalkan',
+        'reminded'      => 'Email dikirim ulang',
+    ];
+
+    /**
+     * Riwayat aktivitas seluruh berita acara (tab Riwayat aktivitas, ManageBeritaAcara).
+     * Hanya event alur berita acara; perubahan data mentah dokumen (created/updated) tidak ditampilkan.
+     */
+    private function activityLog(Request $request)
+    {
+        $event = $request->query('event');
+        $baIds = Documents::whereHas('companydocumentconfigs.documenttypes', fn($q) => $q->where('requires_approval', true))->select('id');
+
+        return \Spatie\Activitylog\Models\Activity::query()
+            ->where('log_name', 'document')
+            ->where('subject_type', Documents::class)
+            ->whereIn('subject_id', $baIds)
+            ->whereIn('event', array_keys(self::ACTIVITY_EVENTS))
+            ->when($event && array_key_exists($event, self::ACTIVITY_EVENTS), fn($q) => $q->where('event', $event))
+            ->when($request->filled('q'), function ($q) use ($request) {
+                $term = '%' . str_replace(['%', '_'], ['\%', '\_'], $request->query('q')) . '%';
+                $q->where('description', 'like', $term);
+            })
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('until'), fn($q) => $q->whereDate('created_at', '<=', $request->query('until')))
+            ->with(['subject:id,document_number', 'causer.employee:id,employee_name'])
+            ->latest()->latest('id')
+            ->paginate(30)->withQueryString();
     }
 
     /** Kirim ulang email / pengingat (ManageBeritaAcara). */

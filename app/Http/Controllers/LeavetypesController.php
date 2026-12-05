@@ -16,8 +16,8 @@ use Yajra\DataTables\DataTables;
  * - LeaverequestController: aturan cuti khusus (gender, menikah, status, lampiran, durasi) dan
  *   roster_day_type yang ditulis ke roster (lalu dihitung PayrollService sebagai hari dibayar).
  * - leave:generate-special (GenerateSpecialLeave): saldo cuti khusus dari default_balance.
- * - leave:anniversary (GiveAnnualLeave): saldo Annual Leave, ID-nya ditulis langsung di command
- *   dengan jatah 12/15 hari, jadi default_balance Annual Leave tidak dipakai.
+ * - leave:anniversary (GiveAnnualLeave): saldo Annual Leave dari Pengaturan Annual Leave
+ *   (AnnualLeaveSetting), jadi default_balance Annual Leave tidak dipakai.
  * - LeaveController, dashboard Human & Manager: nama dan filter jenis cuti.
  */
 class LeavetypesController extends Controller
@@ -29,7 +29,7 @@ class LeavetypesController extends Controller
     private const GENDER_RULES = ['all', 'male', 'female'];
 
     /** Annual Leave: dipakai langsung oleh command leave:anniversary (GiveAnnualLeave). */
-    public const ANNUAL_LEAVE_ID = '019ab134-12f3-73ab-a003-d096b76b25f0';
+    public const ANNUAL_LEAVE_ID = \App\Models\AnnualLeaveSetting::LEAVE_TYPE_ID;
 
     /** Status kepegawaian yang bisa dipilih di cuti khusus: nilai simpan (huruf besar) => label. */
     private const STATUS_OPTIONS = ['DW' => 'DW', 'ON JOB TRAINING' => 'On Job Training', 'PKWT' => 'PKWT', 'PKWTT' => 'PKWTT'];
@@ -71,6 +71,13 @@ class LeavetypesController extends Controller
                 'id_hashed'          => $this->hashId($t->id),
                 'name'               => $t->name,
                 'is_annual'          => $t->id === self::ANNUAL_LEAVE_ID,
+                // Jatah Annual Leave dari Pengaturan Annual Leave (bukan default_balance)
+                'annual'             => $t->id === self::ANNUAL_LEAVE_ID ? [
+                    'regular' => (float) \App\Models\AnnualLeaveSetting::current()->regular_days,
+                    'graded'  => (float) \App\Models\AnnualLeaveSetting::current()->grading_days,
+                    'gradings' => count(\App\Models\AnnualLeaveSetting::current()->gradingIds()),
+                    'setting_url' => auth()->user()?->can('ManageAnnualLeaveSetting') ? route('annualleavesetting.index') : null,
+                ] : null,
                 'is_paid'            => (bool) $t->is_paid,
                 'is_special'         => (bool) $t->is_special,
                 'is_active'          => (bool) $t->is_active,

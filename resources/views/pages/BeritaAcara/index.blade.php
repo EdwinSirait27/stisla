@@ -8,9 +8,9 @@
 
 @section('main')
     @php
-        $tabLabels = ['approval' => 'Perlu persetujuan saya', 'mine' => 'Ajuan saya', 'cc' => 'Tembusan', 'all' => 'Semua berita acara'];
-        $tabCount = ['approval' => $counts['approval'], 'mine' => $counts['mine_revision'], 'cc' => $counts['cc_unread'], 'all' => $overall['stuck'] ?? null];
-        $tabHint = ['approval' => 'menunggu tanda tangan Anda', 'mine' => 'perlu revisi', 'cc' => 'belum dibaca', 'all' => "tertahan lebih dari {$stuckDays} hari"];
+        $tabLabels = ['approval' => 'Perlu persetujuan saya', 'mine' => 'Ajuan saya', 'cc' => 'Tembusan', 'all' => 'Semua berita acara', 'activity' => 'Riwayat aktivitas'];
+        $tabCount = ['approval' => $counts['approval'], 'mine' => $counts['mine_revision'], 'cc' => $counts['cc_unread'], 'all' => $overall['stuck'] ?? null, 'activity' => null];
+        $tabHint = ['approval' => 'menunggu tanda tangan Anda', 'mine' => 'perlu revisi', 'cc' => 'belum dibaca', 'all' => "tertahan lebih dari {$stuckDays} hari", 'activity' => ''];
         $tabSub = [
             'approval' => 'Berita acara yang sedang menunggu persetujuan Anda, yang paling lama di atas bila diurutkan.',
             'mine'     => 'Semua yang Anda ajukan. Yang dikembalikan perlu direvisi lalu diajukan ulang.',
@@ -77,6 +77,9 @@
                         @endforeach
                     </nav>
                 @endif
+                @if ($tab === 'activity')
+                    @include('pages.BeritaAcara._activity')
+                @else
                 <div class="pr-panel-head">
                     <div>
                         <h2 class="pr-panel-title" id="ba-title">{{ $tabLabels[$tab] }}</h2>
@@ -186,6 +189,7 @@
                     @if ($documents->hasPages())
                         <div class="ba-pager">{{ $documents->links() }}</div>
                     @endif
+                @endif
                 @endif
             </section>
         </section>

@@ -278,10 +278,119 @@ class AuthController extends Controller
                 'features'      => [
                     'employees'        => \App\Http\Controllers\Api\EmployeeDirectoryController::accessLevel($user) !== null,
                     'employees_access' => \App\Http\Controllers\Api\EmployeeDirectoryController::accessLevel($user),
+                    // Assignment lembur (TOIL → Assignment di web); assignment_self = boleh memberi lembur ke diri sendiri
+                    'assignment'       => $user->can('assignment'),
+                    'assignment_self'  => $user->can('assignmentSelf'),
+                    // Cuti: ajukan dari aplikasi & approve/tolak cuti bawahan
+                    'leave_request'    => $user->can('leave.request'),
+                    'leave_approve'    => $user->can('leave.approve'),
+                    // Pantau training (semua training + penerimanya, hanya baca): ViewTraining / ManageTraining
+                    'training_monitor' => \App\Http\Controllers\Api\TrainingMonitorController::allowed($user),
                 ],
             ],
         ]);
     }
+    /**
+     * Ganti password dari aplikasi mobile. Aturan sama dengan web (UserprofileController@updatePassword):
+     * 8–20 karakter, huruf besar + kecil + angka + simbol, tanpa spasi, beda dari password lama,
+     * bukan username / NIP. Setelah berhasil: semua sesi web dan token mobile lain dicabut,
+     * token yang sedang dipakai tetap berlaku supaya HP ini tidak ikut keluar.
+     */
+    public function changePassword(Request $request)
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        // Batas tebakan password lama per akun (route juga di-throttle per IP/token)
+        $attemptKey = 'mobile-change-password:' . $user->id;
+        if (RateLimiter::tooManyAttempts($attemptKey, 5)) {
+            $minutes = max(1, (int) ceil(RateLimiter::availableIn($attemptKey) / 60));
+            return response()->json([
+                'success'     => false,
+                'message'     => "Terlalu banyak percobaan dengan password saat ini yang salah. Coba lagi dalam {$minutes} menit.",
+                'code'        => 'TOO_MANY_ATTEMPTS',
+                'retry_after' => RateLimiter::availableIn($attemptKey),
+            ], 429);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'current_password' => 'required|string|max:128',
+            'password' => [
+                'required',
+                'string',
+                'min:8',
+                'max:20',
+                'confirmed',
+                'different:current_password',
+                'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9])\S+$/',
+                function ($attribute, $value, $fail) use ($user) {
+                    if (strtolower($value) === strtolower((string) $user->username)) {
+                        $fail('Password baru tidak boleh sama dengan username.');
+                    }
+                    if ($user->employee?->employee_pengenal && strtolower($value) === strtolower($user->employee->employee_pengenal)) {
+                        $fail('Password baru tidak boleh sama dengan NIP.');
+                    }
+                },
+            ],
+        ], [
+            'current_password.required' => 'Masukkan password saat ini.',
+            'password.required'         => 'Masukkan password baru.',
+            'password.min'              => 'Password baru minimal 8 karakter.',
+            'password.max'              => 'Password baru maksimal 20 karakter.',
+            'password.confirmed'        => 'Konfirmasi password baru tidak sama.',
+            'password.different'        => 'Password baru harus berbeda dari password saat ini.',
+            'password.regex'            => 'Password baru harus berisi huruf besar, huruf kecil, angka, dan simbol, tanpa spasi.',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['success' => false, 'message' => 'Data tidak valid', 'errors' => $validator->errors()], 422);
+        }
+
+        // Dicek terpisah dari validasi supaya hanya password lama yang salah yang dihitung ke batas percobaan
+        if (!Hash::check($request->current_password, $user->password)) {
+            RateLimiter::hit($attemptKey, 900);
+            $this->logAuth($user, 'password_change_failed', 'Ganti password dari aplikasi mobile gagal: password saat ini salah', $request);
+            return response()->json([
+                'success' => false,
+                'message' => 'Password saat ini salah.',
+                'errors'  => ['current_password' => ['Password saat ini salah.']],
+                'code'    => 'CURRENT_PASSWORD_INVALID',
+            ], 422);
+        }
+        RateLimiter::clear($attemptKey);
+
+        try {
+            $user->password = Hash::make($request->password);
+            $user->remember_token = Str::random(60);
+            $user->save();
+        } catch (\Throwable $e) {
+            Log::error('Failed to change password from mobile', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+            return response()->json(['success' => false, 'message' => 'Gagal mengubah password. Silakan coba lagi.'], 500);
+        }
+
+        // Password sudah tersimpan; kegagalan di bawah tidak boleh dilaporkan sebagai gagal ganti password.
+        $otherDevicesSignedOut = true;
+        try {
+            app(\App\Services\UserSessionService::class)->terminateWebSessions($user);
+            $currentTokenId = $user->currentAccessToken()?->id;
+            $user->tokens()->when($currentTokenId, fn($q) => $q->where('id', '!=', $currentTokenId))->delete();
+        } catch (\Throwable $e) {
+            $otherDevicesSignedOut = false;
+            Log::error('Mobile password changed, but signing out other sessions failed', ['user_id' => $user->id, 'error' => $e->getMessage()]);
+        }
+
+        $this->logAuth($user, 'password_changed', 'Ganti password dari aplikasi mobile', $request, [
+            'other_sessions_signed_out' => $otherDevicesSignedOut,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $otherDevicesSignedOut
+                ? 'Password berhasil diubah. Sesi HRX web yang masih login sudah dikeluarkan.'
+                : 'Password berhasil diubah, tetapi sesi lain belum berhasil dikeluarkan. Hubungi IT kalau ada perangkat yang tidak Anda kenal.',
+            'data' => ['other_sessions_signed_out' => $otherDevicesSignedOut],
+        ]);
+    }
+
    public function photo(Request $request, $path)
 {
     // Verifikasi signature URL — mencegah akses sembarangan tanpa link yang sah

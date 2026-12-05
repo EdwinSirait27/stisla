@@ -482,7 +482,8 @@ if (!empty($invalidIds)) {
         return null;
     }
 
-    private function currentPeriodRange(): array
+    // Public: dipakai juga oleh Api\OvertimeAssignmentController (aplikasi mobile)
+    public function currentPeriodRange(): array
     {
         $today = today();
 
@@ -501,7 +502,7 @@ if (!empty($invalidIds)) {
      * Hitung jam lembur dari HH:MM – HH:MM (lewat tengah malam didukung),
      * dibulatkan ke 0.5 jam — sama dengan autoCalcHours() di view.
      */
-    private function calculateHours(string $start, string $end): float
+    public function calculateHours(string $start, string $end): float
     {
         [$sh, $sm] = array_map('intval', explode(':', $start));
         [$eh, $em] = array_map('intval', explode(':', $end));
@@ -523,7 +524,7 @@ if (!empty($invalidIds)) {
      *   pemegang permission assignment (supaya tidak saling memberi lembur),
      * - diri sendiri kalau punya permission assignmentSelf.
      */
-    private function assignableEmployeesQuery(Employee $manager, bool $canSelf)
+    public function assignableEmployeesQuery(Employee $manager, bool $canSelf)
     {
         $myStoreIds = $manager->store()->pluck('stores_tables.id')->toArray();
         $myDeptIds  = $manager->department()->pluck('departments_tables.id')->toArray();

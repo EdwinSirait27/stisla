@@ -115,7 +115,7 @@ class AutoRosterOtherStoreController extends Controller
      */
     private function isEligibleForPH(?string $statusEmployee): bool
     {
-        return !in_array(strtoupper($statusEmployee ?? ''), ['DW']);
+        return \App\Models\PhSetting::eligible($statusEmployee); // status tanpa PH diatur di PH Setting
     }
 
     /**
@@ -519,11 +519,7 @@ class AutoRosterOtherStoreController extends Controller
                 $eligibleForPH = $this->isEligibleForPH($employee->status_employee);
 
                 // PH hari Minggu hangus untuk store statis (ikut primary store karyawan)
-                $isStaticStore = in_array(
-                    $employee->primaryStore()->value('stores_tables.id'),
-                    PublicHoliday::STATIC_STORE_IDS,
-                    true
-                );
+                $isStaticStore = \App\Models\PhSetting::voidsSunday($employee->primaryStore()->value('stores_tables.id'));
 
                 foreach ($dates as $dayIndex => $date) {
                     $dateStr  = $date->toDateString();

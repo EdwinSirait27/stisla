@@ -29,7 +29,7 @@
         'People' => [
             ['Employee', 'fa-users', [
                 ['Team List', 'Team', ['ManageTeam']],
-                ['Overtime Rate', 'overtime-rate', ['ManageOvertimeRate']],
+                ['Rate Lembur', ['route', 'toilsetting.rates.index'], ['ManageToilSetting', 'ManageOvertimeRate']],
                 ['Employee List', 'Employee', ['ManageEmployee', 'ManageEmployeeSPVManager', 'ViewEmployee']],
                 ['Leaves List', ['route', 'leave.list.index'], ['leave.list.view', 'leave.list.view.manager', 'leave.list.view.human']],
             ]],
@@ -41,6 +41,8 @@
             // ]],
             ['Documents', 'fa-folder-open', [
                 ['Berita Acara', ['route', 'beritaacara.index'], ['CreateBeritaAcara', 'ManageBeritaAcara']],
+                ['Internal Memo', 'memo/internal', ['CreateInternalMemo', 'ManageInternalMemo']],
+                ['External Memo', 'memo/external', ['CreateExternalMemo', 'ManageExternalMemo']],
                 ['Offering Letters', ['route', 'offeringletter.index'], ['ManageOfferingLetter', 'ViewOfferingLetter', 'ApprovalOfferingLetter']],
                      ['SK Type', 'Sktype', ['ManageSktypes']],
                 ['SK Letters', 'SkLetters', ['ManageSktypes', 'ManageSkLetters']],
@@ -49,9 +51,20 @@
                 ['Document Types', ['route', 'documenttype.index'], ['ManageDocumentType']],
                 ['Document Settings', ['route', 'documentconfig.index'], ['ManageDocumentType']],
             ]],
+            ['Appraisal', 'fa-star-half-stroke', [
+                ['Appraisal', ['route', 'appraisal.index'], ['ManageAppraisal', 'ViewAppraisal', 'CreateAppraisal', 'ManageAttendanceMobileSPVManager', 'approve.appraisal.manager', 'approve.appraisal.hr', 'approve.appraisal.director']],
+                ['Appraisal Setting', ['route', 'appraisalsetting.index'], ['ManageAppraisalSetting']],
+            ]],
+            ['KPI', 'fa-bullseye', [
+                ['KPI', ['route', 'kpi.index'], ['ManageKpi', 'ViewKpi', 'CreateKpi', 'ManageKpiSPVManager', 'approve.kpi.manager', 'approve.kpi.hr']],
+                ['KPI Setting', ['route', 'kpisetting.index'], ['ManageKpiSetting']],
+            ]],
             ['SOP', 'fa-book', [
                 ['SOP', ['route', 'sop.index'], []],
                 ['Kategori SOP', ['route', 'sop.categories.index'], ['ManageSop']],
+            ]],
+            ['Training', 'fa-graduation-cap', [
+                ['Training', ['route', 'training.index'], []],
             ]],
             // ['SK', 'fa-file-signature', [
            
@@ -104,8 +117,10 @@
                 ['Locations', 'Store', ['ManageStores']],
                 ['Gradings', 'Grading', ['ManageGrading']],
                 ['Public Holidays', 'Pubholi', ['ManagePH', 'ManageShiftSPVManager', 'ViewShifts', 'ManagePHSPVManager', 'ViewPH']],
+                ['PH Setting', ['route', 'phsetting.index'], ['ManagePhSetting']],
                 ['Shifts', 'Shifts', ['ManageShifts', 'ManageShiftSPVManager', 'ViewShifts', 'ManagePHSPVManager', 'ViewPH']],
                 ['Leaves', 'Leavestype', ['ManageLeavestype']],
+                ['Annual Leave Setting', ['route', 'annualleavesetting.index'], ['ManageAnnualLeaveSetting']],
             ]],
             ['Users', 'fa-user-shield', [
                 ['List Users', 'dashboardAdmin', ['dashboardAdmin']],
@@ -138,6 +153,13 @@
             $sbBadges['SOP'] = \App\Models\SopApproval::where('employee_id', $sbUser->employee_id)->where('status', 'pending')->count()
                 + \App\Models\SopDistribution::where('employee_id', $sbUser->employee_id)->whereNull('removed_at')->whereNull('acknowledged_at')
                     ->whereHas('version', fn($q) => $q->where('status', 'published')->where('requires_ack', true))->count();
+        } catch (\Throwable $e) {
+            // tabel belum dimigrasi
+        }
+        // Training: yang belum saya selesaikan
+        try {
+            $sbBadges['Training'] = \App\Models\TrainingAssignment::where('employee_id', $sbUser->employee_id)->whereNull('removed_at')->whereNull('completed_at')
+                ->whereHas('training', fn($q) => $q->where('status', 'published'))->count();
         } catch (\Throwable $e) {
             // tabel belum dimigrasi
         }

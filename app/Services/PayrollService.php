@@ -8,7 +8,6 @@ use App\Models\Payroll;
 use App\Models\PayrollDetail;
 use App\Models\PayrollPeriod;
 use App\Models\Payrollcomponents;
-use App\Models\EmployeeOvertimeRate;
 use App\Models\Overtimesubmissions;
 use App\Models\Roster;
 use Carbon\Carbon;
@@ -151,39 +150,25 @@ class PayrollService
 $overtimeAmount      = 0;
 $overtimeSubmissions = collect();
 
-$overtimeRate = \App\Models\EmployeeOvertimeRate::where('employee_id', $employee->id)
-    ->latest()
-    ->first();
+// Rate per company / pengecualian karyawan, sesuai tanggal tiap lembur (App\Services\OvertimeRateService)
+$cashSubmissions = \App\Models\Overtimesubmissions::where('employee_id', $employee->id)
+    ->where('compensation_type', 'Cash')
+    ->where('status', 'Approved')
+    ->whereDate('date', '>=', $period->period_start)
+    ->whereDate('date', '<=', $period->period_end)
+    ->with('balance')
+    ->get();
 
-if ($overtimeRate) {
-    $ratePerHour = (float) $overtimeRate->rate_per_hour;
+$overtimeCalc        = app(\App\Services\OvertimeRateService::class)->calculate($employee, $cashSubmissions);
+$overtimeAmount      = $overtimeCalc['amount'];
+$overtimeSubmissions = $overtimeCalc['paid']; // hanya lembur yang punya rate yang dibayar & ditandai paid
 
-    $overtimeSubmissions = \App\Models\Overtimesubmissions::where('employee_id', $employee->id)
-        ->where('compensation_type', 'Cash')
-        ->where('status', 'Approved')
-        ->whereDate('date', '>=', $period->period_start) // ← hapus whereHas balance
-        ->whereDate('date', '<=', $period->period_end)
-        ->with('balance')
-        ->get();
-
-    $totalOvertimeHours = (float) $overtimeSubmissions->sum('total_hours');
-    $overtimeAmount     = round($ratePerHour * $totalOvertimeHours, 2);
-
-    Log::info("PayrollService: overtime for {$employee->employee_name} = {$overtimeAmount} ({$totalOvertimeHours} hours × {$ratePerHour})");
-} else {
-    Log::warning("PayrollService: no overtime rate for {$employee->employee_name}");
-
-    // Lembur Cash tanpa rate tidak ikut terbayar → beri tahu HR lewat warning payroll
-    $unpaidOvertimeHours = (float) \App\Models\Overtimesubmissions::where('employee_id', $employee->id)
-        ->where('compensation_type', 'Cash')
-        ->where('status', 'Approved')
-        ->whereDate('date', '>=', $period->period_start)
-        ->whereDate('date', '<=', $period->period_end)
-        ->sum('total_hours');
-
-    if ($unpaidOvertimeHours > 0) {
-        $warnings[] = "Ada lembur Cash {$unpaidOvertimeHours} jam yang belum terbayar karena rate lembur belum diisi.";
-    }
+if ($overtimeSubmissions->isNotEmpty()) {
+    Log::info("PayrollService: overtime for {$employee->employee_name} = {$overtimeAmount} ({$overtimeCalc['hours']} jam)", $overtimeCalc['lines']);
+}
+if ($overtimeCalc['unpaid_hours'] > 0) {
+    // Lembur Cash tanpa rate yang berlaku tidak ikut terbayar → beri tahu HR lewat warning payroll
+    $warnings[] = "Ada lembur Cash {$overtimeCalc['unpaid_hours']} jam yang belum terbayar karena belum ada rate lembur yang berlaku di tanggal lemburnya (atur di Pengaturan TOIL, Rate lembur).";
 }
 
         // ════════════════════════════════════════

@@ -10,9 +10,9 @@
 @section('main')
     @include('pages.Sop._protect', ['guardVersion' => null])
     @php
-        $tabLabels = ['mine' => 'SOP untuk saya', 'approval' => 'Perlu persetujuan saya', 'work' => 'Sedang dikerjakan', 'all' => 'Pustaka SOP', 'changes' => 'Usulan perubahan'];
-        $tabCount = ['mine' => $counts['mine_open'], 'approval' => $counts['approval'], 'work' => $counts['work_revision'], 'all' => $overall['review_due'] ?? 0, 'changes' => $counts['changes']];
-        $tabHint = ['mine' => 'belum dikonfirmasi', 'approval' => 'menunggu persetujuan Anda', 'work' => 'perlu revisi', 'all' => 'jatuh tempo review', 'changes' => 'belum ditinjau'];
+        $tabLabels = ['mine' => 'SOP untuk saya', 'approval' => 'Perlu persetujuan saya', 'work' => 'Sedang dikerjakan', 'all' => 'Pustaka SOP', 'changes' => 'Usulan perubahan', 'activity' => 'Riwayat aktivitas'];
+        $tabCount = ['mine' => $counts['mine_open'], 'approval' => $counts['approval'], 'work' => $counts['work_revision'], 'all' => $overall['review_due'] ?? 0, 'changes' => $counts['changes'], 'activity' => 0];
+        $tabHint = ['mine' => 'belum dikonfirmasi', 'approval' => 'menunggu persetujuan Anda', 'work' => 'perlu revisi', 'all' => 'jatuh tempo review', 'changes' => 'belum ditinjau', 'activity' => ''];
         $tabSub = [
             'mine'     => auth()->user()->can('ReadSopWeb') ? 'SOP yang wajib Anda jalankan. Baca lalu konfirmasi sebelum batas waktunya.' : 'SOP yang wajib Anda jalankan. Baca dan konfirmasi di aplikasi HRX di HP sebelum batas waktunya.',
             'approval' => 'Versi SOP yang sedang menunggu persetujuan Anda. Baca isinya sebelum menyetujui.',
@@ -79,6 +79,9 @@
                         @endforeach
                     </nav>
                 @endif
+                @if ($tab === 'activity')
+                    @include('pages.Sop._activity', ['activities' => $list])
+                @else
                 <div class="pr-panel-head">
                     <div>
                         <h2 class="pr-panel-title" id="sop-title">{{ $tabLabels[$tab] }}</h2>
@@ -281,6 +284,7 @@
                     </ul>
                 @endif
                 @if ($list->hasPages())<div class="ba-pager">{{ $list->links() }}</div>@endif
+                @endif
             </section>
 
             @if ($tab === 'mine' && $me)

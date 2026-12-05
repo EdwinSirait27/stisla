@@ -47,6 +47,48 @@ class SopController extends Controller
 
     // ── Daftar ───────────────────────────────────────────────────────────
 
+    /** Aktivitas SOP (log_name "sop"). Label untuk filter & tampilan; "security" = semua event security_*. */
+    public const ACTIVITY_EVENTS = [
+        'created'              => 'SOP dibuat',
+        'revision_created'     => 'Draf revisi dibuat',
+        'submitted'            => 'Diajukan',
+        'resubmitted'          => 'Diajukan ulang',
+        'step_approved'        => 'Disetujui approver',
+        'approved'             => 'Disetujui semua',
+        'returned'             => 'Dikembalikan',
+        'cancelled'            => 'Dibatalkan',
+        'published'            => 'Diterbitkan',
+        'obsoleted'            => 'Dicabut',
+        'distribution_added'   => 'Penerima ditambah',
+        'distribution_removed' => 'Penerima dihapus',
+        'distribution_synced'  => 'Distribusi disinkronkan',
+        'change_requested'     => 'Usulan perubahan masuk',
+        'change_reviewed'      => 'Usulan perubahan ditinjau',
+        'downloaded'           => 'File diunduh',
+        'security'             => 'Peringatan keamanan',
+    ];
+
+    /** Riwayat aktivitas seluruh SOP (ManageSop), terbaru dulu. */
+    private function activityLog(Request $request)
+    {
+        $event = $request->query('event');
+        $t = '%' . str_replace(['%', '_'], ['\\%', '\\_'], trim((string) $request->query('q'))) . '%';
+
+        return \Spatie\Activitylog\Models\Activity::query()
+            ->where('log_name', 'sop')
+            ->where('subject_type', Sop::class)
+            ->when($event === 'security', fn($q) => $q->where('event', 'like', 'security\\_%'))
+            ->when($event && $event !== 'security' && array_key_exists($event, self::ACTIVITY_EVENTS), fn($q) => $q->where('event', $event))
+            ->when($request->filled('q'), fn($q) => $q->where(fn($w) => $w->where('description', 'like', $t)
+                ->orWhereIn('subject_id', Sop::where('code', 'like', $t)->orWhere('title', 'like', $t)->select('id'))))
+            ->when($request->filled('category'), fn($q) => $q->whereIn('subject_id', Sop::where('sop_category_id', $request->query('category'))->select('id')))
+            ->when($request->filled('from'), fn($q) => $q->whereDate('created_at', '>=', $request->query('from')))
+            ->when($request->filled('until'), fn($q) => $q->whereDate('created_at', '<=', $request->query('until')))
+            ->with(['subject:id,code,title', 'causer.employee:id,employee_name'])
+            ->latest()->latest('id')
+            ->paginate(30)->withQueryString();
+    }
+
     public function index(Request $request)
     {
         $user = $request->user();
@@ -60,7 +102,7 @@ class SopController extends Controller
         if ($hasApprovals) $tabs[] = 'approval';
         if ($canCreate) $tabs[] = 'work';
         if ($viewAll) $tabs[] = 'all';
-        if ($manage) $tabs[] = 'changes';
+        if ($manage) array_push($tabs, 'changes', 'activity');
         $tab = in_array($request->query('tab'), $tabs, true) ? $request->query('tab') : ($viewAll && !$request->has('tab') ? 'all' : 'mine');
 
         $mineBase = fn() => SopDistribution::query()->active()->where('employee_id', $me?->id ?? '-')
@@ -123,6 +165,8 @@ class SopController extends Controller
                 ->when($status === 'in_approval', fn($x) => $x->whereHas('versions', fn($v) => $v->whereIn('status', ['pending', 'approved'])))
                 ->orderByRaw("FIELD(status, 'active', 'draft', 'obsolete')")->orderBy('code')
                 ->paginate(25)->withQueryString();
+        } elseif ($tab === 'activity') {
+            $list = $this->activityLog($request);
         } elseif ($tab === 'changes') {
             $list = SopChangeRequest::with(['sop', 'proposer:id,employee_name', 'reviewer.employee'])
                 ->when(in_array($status, array_keys(SopChangeRequest::STATUS_LABELS), true), fn($x) => $x->where('status', $status), fn($x) => $x->where('status', 'open'))
@@ -142,7 +186,7 @@ class SopController extends Controller
         }
 
         return view('pages.Sop.index', compact('tab', 'tabs', 'counts', 'overall', 'list', 'ack', 'status', 'me', 'manage', 'viewAll', 'canCreate') + [
-            'categories'  => $tab === 'all' ? SopCategory::orderBy('name')->get(['id', 'name', 'prefix']) : collect(),
+            'categories'  => in_array($tab, ['all', 'activity'], true) ? SopCategory::orderBy('name')->get(['id', 'name', 'prefix']) : collect(),
             'departments' => $tab === 'all' ? Departments::orderBy('department_name')->pluck('department_name', 'id') : collect(),
             'sopOptions'  => $tab === 'mine' ? Sop::where('status', 'active')->orderBy('code')->get(['id', 'code', 'title']) : collect(),
         ]);

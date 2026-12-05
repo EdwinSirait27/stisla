@@ -150,22 +150,11 @@ public function switchRole(Request $request)
     //     Rule::unique('employees_tables', 'telp_number')
     //         ->ignore($user->employee->id, 'id')
     // ],
-            'photos' => [
-                'nullable',
-                'mimes:jpg,jpeg,png,webp',
-                // 'max:512'
-                'max:2048'
-            ],
-            'kk_photos' => [
-                'nullable',
-                'mimes:jpg,jpeg,png,webp',
-                'max:512'
-            ],
-            'ktp_photos' => [
-                'nullable',
-                'mimes:jpg,jpeg,png,webp',
-                'max:512'
-            ],
+            // Foto langsung dari kamera HP boleh besar; disimpan setelah dikompres (UploadStorage)
+            'photos'            => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'kk_photos'         => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'ktp_photos'        => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'attendance_photos' => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
             'signature' => [
                 'nullable',
                 'string'
@@ -177,19 +166,30 @@ public function switchRole(Request $request)
             ],
 
         ], [
-            'photos.mimes' => 'Photo harus jpg, jpeg, png, atau webp',
-            'photos.max'   => 'Photo maksimal 2048KB',
+            'photos.mimes'            => 'Foto profil harus JPG, PNG, atau WEBP.',
+            'photos.max'              => 'Foto profil maksimal 15 MB.',
+            'kk_photos.mimes'         => 'Foto KK harus JPG, PNG, atau WEBP.',
+            'kk_photos.max'           => 'Foto KK maksimal 15 MB.',
+            'ktp_photos.mimes'        => 'Foto KTP harus JPG, PNG, atau WEBP.',
+            'ktp_photos.max'          => 'Foto KTP maksimal 15 MB.',
+            'attendance_photos.mimes' => 'Foto absensi harus JPG, PNG, atau WEBP.',
+            'attendance_photos.max'   => 'Foto absensi maksimal 15 MB.',
         ]);
-
+        // Foto absensi = acuan verifikasi wajah absen & lembur di aplikasi. Karyawan boleh mengunggahnya sendiri
+        // sekali (saat belum ada); mengganti yang sudah ada tetap lewat HR, supaya tidak bisa ditukar wajah orang lain.
+        // Dicek sebelum file apa pun diunggah, supaya tidak ada yang tersimpan setengah jalan.
+        if ($request->hasFile('attendance_photos') && !empty($user->employee->attendance_photos)) {
+            return back()->withInput()->withErrors([
+                'attendance_photos' => 'Foto absensi sudah ada. Untuk menggantinya, hubungi HR.',
+            ]);
+        }
         $changes      = [];
         $photoUpdated = false;
-
         /*
     |--------------------------------------------------------------------------
     | PHOTO
     |--------------------------------------------------------------------------
     */
-
         // Foto profil, KK, KTP: dikompres & dibersihkan (EXIF/lokasi GPS dibuang), ekstensi dari isi file.
         // File baru diunggah dulu; yang lama baru dihapus setelah berhasil, supaya tidak hilang kalau unggahan gagal.
         $uploads = app(\App\Services\UploadStorage::class);
@@ -211,6 +211,27 @@ public function switchRole(Request $request)
 
             $user->employee->{$field} = $path;
             $photoUpdated = true;
+        }
+
+        // Foto absensi pertama dari karyawan sendiri (sudah dipastikan kosong di atas)
+        if ($request->hasFile('attendance_photos')) {
+            $path = $uploads->put(
+                $request->file('attendance_photos'), 'employees-attendance-photos', $safeName . '-attendance',
+                \App\Services\UploadStorage::IMAGES, 's3', false, 'attendance_photos'
+            );
+            $user->employee->attendance_photos = $path;
+            $user->employee->attendance_photos_updated_at = now();
+            $photoUpdated = true;
+
+            // Jejak untuk HR: siapa yang mengatur foto acuan wajah dan kapan
+            try {
+                activity('employee')->causedBy($user)->performedOn($user->employee)->event('attendance_photo_uploaded')
+                    ->withProperties(['path' => $path, 'ip' => $request->ip(), 'channel' => 'profile'])
+                    ->log('Karyawan mengunggah foto absensi sendiri lewat profil');
+            } catch (\Throwable $e) {
+                Log::error('Gagal mencatat activity foto absensi: ' . $e->getMessage());
+            }
+            Log::info('[PROFILE UPLOAD] attendance_photos diunggah karyawan', ['employee_id' => $user->employee->id, 'path' => $path]);
         }
 
         /*
@@ -705,7 +726,6 @@ public function servePhotokk($filename)
         if (method_exists($canvas, 'get_cpdf')) {
 
             $cpdf = $canvas->get_cpdf();
-
             $cpdf->setEncryption(
                 $password,
                 $password

@@ -1131,23 +1131,23 @@ class EmployeeController extends Controller
             'photos' => [
                 'nullable',
                 'mimes:jpg,jpeg,png,webp',
-                'max:512'
+                'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB
             ],
             // Foto wajah acuan absen & lembur di aplikasi (verifikasi DeepFace); dikompres saat disimpan
             'attendance_photos' => [
                 'nullable',
                 'mimes:jpg,jpeg,png,webp',
-                'max:2048'
+                'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB
             ],
             'kk_photos' => [
                 'nullable',
                 'mimes:jpg,jpeg,png,webp',
-                'max:512'
+                'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB
             ],
             'ktp_photos' => [
                 'nullable',
                 'mimes:jpg,jpeg,png,webp',
-                'max:512'
+                'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB
             ],
             'signature_file' => [
                 'nullable',
@@ -1467,10 +1467,10 @@ class EmployeeController extends Controller
         }
         // dd($request->all());
         $validatedData = $request->validate([
-            'photos'                  => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
-            'attendance_photos'       => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
-            'kk_photos'               => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
-            'ktp_photos'              => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
+            'photos'                  => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'attendance_photos'       => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'kk_photos'               => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
+            'ktp_photos'              => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:' . \App\Services\UploadStorage::PHOTO_MAX_KB],
             'signature_file'          => ['nullable', 'mimes:jpg,jpeg,png,webp', 'max:512'],
             'join_date'               => ['required', 'date_format:Y-m-d', new NoXSSInput()],
             'end_date'                => ['nullable', 'date_format:Y-m-d', new NoXSSInput()],

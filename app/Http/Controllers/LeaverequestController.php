@@ -322,6 +322,11 @@ class LeaverequestController extends Controller
         $balance->balance_days -= $totalDays;
         $balance->save();
 
+        // 11. Beri tahu atasan (yang berhak approve) lewat aplikasi mobile
+        $this->notifyLeave($leaveRequest, $employee->atasanList()->pluck('employees_tables.id'), 'leave_submitted',
+            'Pengajuan cuti baru', $employee->employee_name . ' mengajukan ' . $leaveTypeName . ' ' . $this->leaveWhen($leaveRequest) . '. Ketuk untuk menyetujui atau menolak.',
+            '/leave/approvals/' . $leaveRequest->id);
+
         return response()->json([
             'title' => 'Berhasil',
             'text'  => 'Pengajuan cuti berhasil dibuat.',
@@ -463,6 +468,9 @@ class LeaverequestController extends Controller
             }
         }
 
+        $this->notifyLeave($leaveRequest, [$rosterEmployeeId], 'leave_approved', 'Cuti disetujui',
+            ($rules->name ?? 'Cuti') . ' ' . $this->leaveWhen($leaveRequest) . ' disetujui oleh ' . (auth()->user()->employee?->employee_name ?? 'atasan') . '.', '/leave');
+
         return response()->json([
             'title' => 'Berhasil',
             'text'  => 'Pengajuan cuti disetujui.',
@@ -518,10 +526,33 @@ class LeaverequestController extends Controller
             $leaveRequest->update(['attachment' => null]);
         }
 
+        $this->notifyLeave($leaveRequest, [$balance->employee_id], 'leave_rejected', 'Cuti ditolak',
+            ($balance->leaves->name ?? 'Cuti') . ' ' . $this->leaveWhen($leaveRequest) . ' ditolak: ' . \Illuminate\Support\Str::limit($reason, 80) . ' Saldo dikembalikan.', '/leave');
+
         return response()->json([
             'title' => 'Berhasil',
             'text'  => 'Pengajuan cuti ditolak.',
             'icon'  => 'success',
         ]);
+    }
+
+    /** "12 Mei 2026" atau "12–14 Mei 2026". */
+    private function leaveWhen(Leaverequest $r): string
+    {
+        $s = Carbon::parse($r->start_date)->locale('id');
+        $e = Carbon::parse($r->end_date)->locale('id');
+        if ($s->isSameDay($e)) return $s->translatedFormat('j M Y');
+        return $s->translatedFormat($s->isSameMonth($e) ? 'j' : 'j M') . '–' . $e->translatedFormat('j M Y');
+    }
+
+    /** Push ke aplikasi mobile; gagal kirim tidak membatalkan pengajuan / keputusan. */
+    private function notifyLeave(Leaverequest $r, iterable $employeeIds, string $type, string $title, string $body, string $url): void
+    {
+        try {
+            \App\Services\PushNotifier::queue($employeeIds, $type, "{$type}:{$r->id}", $title, $body,
+                ['url' => $url, 'leave_request_id' => $r->id]);
+        } catch (\Throwable $e) {
+            report($e);
+        }
     }
 }

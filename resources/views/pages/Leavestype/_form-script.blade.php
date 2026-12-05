@@ -3,6 +3,7 @@
     (function() {
         const DATA = @json($eligibility);
         const BLOCKED = @json($blockedStatuses);
+        const IS_ANNUAL = @json((bool) $isAnnual);
         const LABELS = @json($statusOptions);
         const form = document.getElementById('lt-form');
         const special = document.getElementById('is_special');
@@ -53,6 +54,40 @@
                 rules.push('Tanpa syarat khusus: cukup punya saldo cuti ini.');
             }
             document.getElementById('sum-rules').innerHTML = rules.map(r => `<li>${esc(r)}</li>`).join('');
+            renderAfter(isSpecial, gender, married, statuses, ok);
+        }
+
+        // Panel "Setelah disimpan": aturan sama dengan GenerateSpecialLeave & LeaverequestController@store/approve/reject
+        function renderAfter(isSpecial, gender, married, statuses, ok) {
+            const step = (id, html, warn) => { const li = document.getElementById(id); if (!li) return; li.querySelector('p').innerHTML = html; li.classList.toggle('is-warn', !!warn); };
+            const bal = document.getElementById('default_balance').value;
+            const f = document.getElementById('fixed_days').value, m = document.getElementById('max_days').value;
+            const attach = form.querySelector('input[name=require_attachment]:checked');
+            const dayType = isSpecial ? ((document.getElementById('roster_day_type') || {}).value || 'Leave') : 'Leave';
+
+            if (IS_ANNUAL) {
+                step('af-balance', 'Otomatis setiap malam jam 23:10 untuk karyawan yang berhak. Jatah dan syaratnya diatur di Pengaturan Annual Leave.');
+            } else if (!isSpecial) {
+                step('af-balance', 'Cuti biasa tidak mendapat saldo otomatis, jadi karyawan <strong>tidak bisa mengajukannya</strong>. Centang <em>Cuti ini punya syarat</em> agar saldonya bisa dibuat.', true);
+            } else if (!bal) {
+                step('af-balance', 'Isi <strong>Jatah saldo per tahun</strong> dulu: saldo dibuat dari angka itu.', true);
+            } else {
+                step('af-balance', `Proses <code>leave:generate-special</code> memberi <strong>${esc(bal)} hari</strong> ke setiap karyawan aktif yang memenuhi syarat dan sudah bekerja minimal 1 tahun, sekali per tahun. Proses ini belum terjadwal: minta admin sistem menjalankannya setelah menyimpan.`);
+            }
+
+            const checks = ['karyawan berstatus Active'];
+            checks.push(statuses.length ? 'status ' + statuses.map(s => LABELS[s] || s).join(', ') : 'bukan DW atau On Job Training');
+            if (isSpecial && gender !== 'all') checks.push(gender === 'female' ? 'perempuan' : 'laki-laki');
+            if (isSpecial && married) checks.push('sudah menikah');
+            if (isSpecial && attach) checks.push('melampirkan bukti');
+            if (isSpecial && mode() === 'max' && m) checks.push(`paling lama ${esc(m)} hari`);
+            checks.push('saldo cukup', 'tanggalnya tidak bentrok dengan cuti lain');
+            step('af-check', 'Pengajuan diterima kalau: ' + checks.join(', ') + '.');
+
+            step('af-cut', isSpecial && mode() === 'fixed' && f
+                ? `Langsung saat diajukan (status Pending): tepat ${esc(f)} hari kalender, termasuk akhir pekan dan tanggal merah. Tanggal selesai dihitung otomatis.`
+                : 'Langsung saat diajukan (status Pending), sebanyak jumlah hari yang diajukan. Tanggal merah tidak dihitung.');
+            step('af-roster', `Tanggalnya tampil di roster sebagai <strong>${esc(dayType)}</strong>. Kalau ditolak, saldo yang dipotong dikembalikan.`);
         }
 
         form.addEventListener('input', render);

@@ -4,12 +4,11 @@ use Illuminate\Database\Eloquent\Model;
 use Ramsey\Uuid\Uuid;
 class PublicHoliday extends Model
 {
-    /** Head Office, Holding, Distribution Center: PH di hari Minggu hangus. */
-    public const STATIC_STORE_IDS = [
-        '019623ad-de58-7368-8873-e3cbff2b0aff',
-        '019a230d-6146-7001-848d-046ccdbdf163',
-        '019963a7-cdb8-7002-b10b-163645c199d0',
-    ];
+    /** Lokasi yang PH hari Minggu-nya hangus: diatur di PH Setting (awalnya Head Office, Holding, Distribution Center). */
+    public static function sundayVoidStoreIds(): array
+    {
+        return PhSetting::sundayVoidStoreIds();
+    }
 
     /**
      * PH yang berlaku bagi karyawan dalam rentang: [tanggal => keterangan].
@@ -17,12 +16,12 @@ class PublicHoliday extends Model
      */
     public static function datesForEmployee(?Employee $employee, string $startDate, string $endDate): array
     {
-        if (!$employee || strtoupper($employee->status_employee ?? '') === 'DW') {
+        if (!$employee || !PhSetting::eligible($employee->status_employee)) {
             return [];
         }
 
         $types = $employee->religion === 'Hindu' ? ['Hindu', 'All'] : ['Non Hindu', 'All'];
-        $isStaticStore = in_array($employee->primaryStore()->value('stores_tables.id'), self::STATIC_STORE_IDS, true);
+        $isStaticStore = PhSetting::voidsSunday($employee->primaryStore()->value('stores_tables.id'));
 
         $dates = [];
         foreach (self::whereBetween('date', [$startDate, $endDate])->whereIn('type', $types)->get() as $ph) {

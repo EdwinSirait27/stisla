@@ -129,10 +129,11 @@ class PublicHolidayNotifier
         if ($holidays->isEmpty()) return [];
 
         $employees = Employee::where('status', 'Active')
-            ->where(fn($q) => $q->whereNull('status_employee')->orWhereRaw('UPPER(status_employee) <> ?', ['DW']))
-            ->get(['id', 'religion']);
+            ->get(['id', 'religion', 'status_employee'])
+            // Status tanpa PH diatur di PH Setting
+            ->filter(fn($e) => \App\Models\PhSetting::eligible($e->status_employee));
         $staticStore = DB::table('employee_stores')->where('is_primary', true)
-            ->whereIn('store_id', PublicHoliday::STATIC_STORE_IDS)->pluck('employee_id')->flip();
+            ->whereIn('store_id', \App\Models\PhSetting::sundayVoidStoreIds())->pluck('employee_id')->flip();
 
         $result = [];
         foreach ($holidays as $date => $rows) {

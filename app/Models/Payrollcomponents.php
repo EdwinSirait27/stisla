@@ -50,7 +50,7 @@ class Payrollcomponents extends Model
         'MEAL ALLOWANCE'       => ['salary', 'kolom tunjangan makan di data gaji karyawan'],
         'HOUSE ALLOWANCE'      => ['salary', 'kolom tunjangan rumah di data gaji karyawan'],
         'TRANSPORT ALLOWANCE'  => ['salary', 'kolom tunjangan transport di data gaji karyawan'],
-        'OVERTIME'             => ['overtime', 'lembur Cash yang disetujui di periode itu, dikali tarif lembur karyawan'],
+        'OVERTIME'             => ['overtime', 'lembur Cash yang disetujui di periode itu, dikali rate lembur yang berlaku (per company atau pengecualian karyawan)'],
         'REAMBURSE'            => ['manual', 'kolom reimburse yang diisi HR di setiap payroll'],
         'PUNISHMENT'           => ['manual', 'kolom punishment yang diisi HR di setiap payroll'],
         'SO PUNISHMENT'        => ['manual', 'kolom punishment SO yang diisi HR di setiap payroll'],

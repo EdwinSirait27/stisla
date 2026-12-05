@@ -1423,6 +1423,17 @@
         @media (max-width: 40rem) { .emp-savebar > span { display: none; } .emp-savebar { justify-content: flex-end; } }
         @media (max-width: 64rem) { .lt-grid { grid-template-columns: minmax(0, 1fr); } .lt-aside { position: static; order: -1; } }
         @media (prefers-reduced-motion: reduce) { .lt-meter i, .lt-seg span { transition: none; } }
+        /* Panel "Setelah disimpan": alur jenis cuti ini, berubah mengikuti isian */
+        .lg-flow { margin: 0; padding: var(--pr-space-md) var(--pr-space-lg) var(--pr-space-lg); list-style: none; counter-reset: step; }
+        .lg-step { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: var(--pr-space-sm); padding-bottom: var(--pr-space-md); }
+        .lg-step:last-child { padding-bottom: 0; }
+        .lg-step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--pr-accent-soft); color: var(--pr-accent-strong); font-size: var(--pr-text-sm); font-weight: 700; }
+        .lg-step:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; width: 2px; background: var(--pr-rule); }
+        .lg-step h3 { margin: 3px 0 0; font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); }
+        .lg-step p { margin: 2px 0 0; font-size: var(--pr-text-xs); line-height: 1.55; color: var(--pr-ink-2); }
+        .lg-step.is-warn::before { content: "!"; background: var(--pr-warn-soft); color: var(--pr-warn); }
+        .lg-step.is-warn p { color: var(--pr-ink); }
+        .lg-intro { margin: 0 0 var(--pr-space-md); padding: var(--pr-space-sm) var(--pr-space-md); border-radius: var(--pr-radius-sm); background: var(--pr-accent-soft); font-size: var(--pr-text-sm); line-height: 1.55; color: var(--pr-ink); }
     </style>
 @endpush
 

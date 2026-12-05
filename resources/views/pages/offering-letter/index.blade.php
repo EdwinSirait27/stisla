@@ -15,6 +15,7 @@
         '' => 'Semua',
         'my_turn' => $canApprove ? 'Giliran saya' : null,
         'Pending' => 'Menunggu', 'Revision' => 'Dikembalikan', 'Draft' => $viewAll ? 'Draft' : null, 'Issued' => 'Terbit', 'Cancelled' => 'Dibatalkan',
+        'activity' => $viewAll ? 'Riwayat aktivitas' : null,
     ], fn($v) => $v !== null);
     $filtered = request()->filled('q') || request()->filled('type') || request()->filled('company');
 @endphp
@@ -59,7 +60,11 @@
                 <div class="pr-panel-head">
                     <div>
                         <h2 class="pr-panel-title" id="h-list">{{ $views[$view] ?? 'Semua' }}</h2>
+                        @if ($view === 'activity')
+                        <span class="pr-panel-sub">{{ $activities->total() }} aktivitas dari seluruh offering letter: pengajuan, persetujuan, pengembalian, pembatalan, pengiriman ke kandidat, dan PDF bertanda tangan. Terbaru di atas.</span>
+                        @else
                         <span class="pr-panel-sub">{{ $letters->total() }} offering letter{{ $view === '' ? ', tanpa yang dibatalkan' : '' }}. {{ $ownerOnly ? 'Rincian upah ada di PDF.' : 'Gaji hanya tampil di halaman detail.' }}</span>
+                        @endif
                     </div>
                 </div>
                 @if (!$ownerOnly)
@@ -70,6 +75,9 @@
                     @endforeach
                 </div>
                 @endif
+                @if ($view === 'activity')
+                    @include('pages.offering-letter._activity')
+                @else
                 @if (!$ownerOnly)
                 <form method="GET" action="{{ route('offeringletter.index') }}" class="sk-filters">
                     <input type="hidden" name="view" value="{{ $view }}">
@@ -140,6 +148,7 @@
                         @endforeach
                     </ul>
                     @if ($letters->hasPages())<div class="ol-pages">{{ $letters->links() }}</div>@endif
+                @endif
                 @endif
             </section>
         </section>

@@ -1423,11 +1423,43 @@
         .lt-rule-list li, .lt-rules li { line-height: 1.5; }
         @media (max-width: 40rem) { .emp-savebar > span { display: none; } .emp-savebar { justify-content: flex-end; } }
         @media (max-width: 64rem) { .lt-grid { grid-template-columns: minmax(0, 1fr); } .lt-aside { position: static; order: -1; } }
+        /* Panduan: alur jenis cuti, biasa vs khusus, pertanyaan umum */
+        .lg-how { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+        .lg-how > * { min-width: 0; padding: var(--pr-space-md) var(--pr-space-lg) var(--pr-space-lg); }
+        .lg-how > * + * { border-left: 1px solid var(--pr-rule); }
+        .lg-how > .lg-flow { margin: 0; list-style: none; counter-reset: step; }
+        .lg-step { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); column-gap: var(--pr-space-sm); padding-bottom: var(--pr-space-md); }
+        .lg-step:last-child { padding-bottom: 0; }
+        .lg-step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--pr-accent-soft); color: var(--pr-accent-strong); font-size: var(--pr-text-sm); font-weight: 700; }
+        .lg-step:not(:last-child)::after { content: ""; position: absolute; left: 13px; top: 32px; bottom: 4px; width: 2px; background: var(--pr-rule); }
+        .lg-step h3 { margin: 3px 0 0; font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); }
+        .lg-step p, .lg-step ul { margin: 2px 0 0; font-size: var(--pr-text-xs); line-height: 1.55; color: var(--pr-ink-2); }
+        .lg-step ul { padding-left: 1.1em; }
+        .lg-step a, .lg-faq a { color: var(--pr-accent-strong); }
+        .lg-step a:focus-visible, .lg-faq a:focus-visible { outline: 2px solid var(--pr-accent); outline-offset: 2px; }
+        .lg-step li { line-height: 1.55; }
+        .lg-step li + li { margin-top: 2px; }
+        .lg-note { display: block; margin-top: 8px; padding: 8px 12px; font-size: var(--pr-text-xs); line-height: 1.55; border-radius: var(--pr-radius-sm); background: var(--pr-warn-soft); color: var(--pr-ink); }
+        .lg-kinds h3 { margin: 0 0 var(--pr-space-xs); font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); }
+        .lg-kind { padding: var(--pr-space-sm) 0; border-top: 1px solid var(--pr-rule); }
+        .lg-kind:first-of-type { border-top: 0; padding-top: 0; }
+        .lg-kind dt { font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); }
+        .lg-kind dd { margin: 2px 0 0; font-size: var(--pr-text-xs); line-height: 1.55; color: var(--pr-ink-2); }
+        .lg-faq details { border-top: 1px solid var(--pr-rule); }
+        .lg-faq summary { padding: var(--pr-space-sm) var(--pr-space-lg); font-size: var(--pr-text-sm); font-weight: 700; color: var(--pr-ink); cursor: pointer; }
+        .lg-faq summary:focus-visible { outline: 2px solid var(--pr-accent); outline-offset: -2px; }
+        .lg-faq details > div { padding: 0 var(--pr-space-lg) var(--pr-space-md); font-size: var(--pr-text-sm); line-height: 1.6; color: var(--pr-ink-2); }
+        .lt-tag.is-warn { background: var(--pr-warn-soft); color: var(--pr-ink); }
+        @media (max-width: 64rem) { .lg-how { grid-template-columns: minmax(0, 1fr); } .lg-how > * + * { border-left: 0; border-top: 1px solid var(--pr-rule); } }
         @media (prefers-reduced-motion: reduce) { .lt-meter i, .lt-seg span { transition: none; } }
     </style>
 @endpush
 
 @section('main')
+    @php
+        $annualSetting = \App\Models\AnnualLeaveSetting::current();
+        $annualNum = fn($v) => \App\Models\AnnualLeaveSetting::num($v);
+    @endphp
     <div class="main-content pr">
         <section class="section">
             <header class="pr-head">
@@ -1442,11 +1474,76 @@
 
             <section class="pr-panel" aria-label="Ringkasan">
                 <dl class="tl-stats">
-                    <div><dt>Jenis cuti</dt><dd id="st-total">–</dd><span id="st-total-sub">aktif</span></div>
-                    <div><dt>Cuti khusus</dt><dd id="st-special">–</dd><span>punya syarat gender, status, atau durasi</span></div>
-                    <div><dt>Karyawan punya saldo {{ $year }}</dt><dd id="st-emp">–</dd><span>untuk jenis cuti apa pun</span></div>
-                    <div id="pending-box"><dt>Pengajuan menunggu</dt><dd id="st-pending">–</dd><span>tahun {{ $year }}</span></div>
+                    <div><dt>Jenis cuti</dt><dd id="st-total">Memuat</dd><span id="st-total-sub">aktif</span></div>
+                    <div><dt>Cuti khusus</dt><dd id="st-special">Memuat</dd><span>punya syarat gender, status, atau durasi</span></div>
+                    <div><dt>Karyawan punya saldo {{ $year }}</dt><dd id="st-emp">Memuat</dd><span>untuk jenis cuti apa pun</span></div>
+                    <div id="pending-box"><dt>Pengajuan menunggu</dt><dd id="st-pending">Memuat</dd><span>tahun {{ $year }}</span></div>
                 </dl>
+            </section>
+
+            <section class="pr-panel" aria-labelledby="lg-h-how">
+                <div class="pr-panel-head">
+                    <div>
+                        <h2 class="pr-panel-title" id="lg-h-how">Cara kerja jenis cuti</h2>
+                        <span class="pr-panel-sub">Karyawan hanya bisa mengajukan jenis cuti yang <strong>saldonya</strong> ia punya. Jadi setiap jenis cuti perlu dua hal: aturannya di halaman ini, dan saldonya untuk tiap karyawan.</span>
+                    </div>
+                </div>
+                <div class="lg-how">
+                    <ol class="lg-flow">
+                        <li class="lg-step">
+                            <div>
+                                <h3>HR membuat jenis cuti</h3>
+                                <p>Lewat <strong>Tambah jenis cuti</strong>: nama, jatah hari per tahun, dan syaratnya (gender, status menikah, status kepegawaian, durasi, lampiran).</p>
+                            </div>
+                        </li>
+                        <li class="lg-step">
+                            <div>
+                                <h3>Saldo dibuat untuk karyawan yang berhak</h3>
+                                <ul>
+                                    <li><strong>Annual Leave</strong>: otomatis setiap malam jam 23:10, {{ $annualNum($annualSetting->regular_days) }} hari ({{ $annualNum($annualSetting->grading_days) }} untuk grading terpilih)@can('ManageAnnualLeaveSetting'), diatur di <a href="{{ route('annualleavesetting.index') }}">Pengaturan Annual Leave</a>@endcan.</li>
+                                    <li><strong>Cuti khusus</strong>: dibuat oleh proses <code>leave:generate-special</code> dari jatah di form, untuk karyawan aktif yang memenuhi syarat dan sudah bekerja minimal 1 tahun.</li>
+                                </ul>
+                                <span class="lg-note">Proses cuti khusus belum terjadwal otomatis: setelah menambah atau mengubah cuti khusus, minta admin sistem menjalankannya. Cuti biasa selain Annual Leave tidak punya proses pembuat saldo.</span>
+                            </div>
+                        </li>
+                        <li class="lg-step">
+                            <div>
+                                <h3>Karyawan mengajukan, sistem mengecek</h3>
+                                <p>Karyawan harus Active dan jenis cutinya aktif. DW dan On Job Training ditolak kecuali statusnya dicentang di cuti khusus. Lalu syarat khusus, saldo yang cukup, dan tanggal yang tidak bentrok dengan cuti lain.</p>
+                            </div>
+                        </li>
+                        <li class="lg-step">
+                            <div>
+                                <h3>Saldo dipotong saat diajukan</h3>
+                                <p>Dipotong sejak status Pending. Tanggal merah tidak dihitung, kecuali cuti berdurasi tepat N hari (dihitung hari kalender). Kalau ditolak, saldonya dikembalikan.</p>
+                            </div>
+                        </li>
+                        <li class="lg-step">
+                            <div>
+                                <h3>Atasan menyetujui, roster terisi</h3>
+                                <p>Tanggal cuti tampil di roster sesuai pilihan <em>Tampil di roster sebagai</em> (bawaan: Leave).</p>
+                            </div>
+                        </li>
+                    </ol>
+
+                    <div class="lg-kinds">
+                        <h3>Biasa atau khusus?</h3>
+                        <dl>
+                            <div class="lg-kind">
+                                <dt>Biasa</dt>
+                                <dd>Tanpa syarat apa pun selain saldo. Saat ini hanya Annual Leave yang mendapat saldo otomatis; jenis cuti biasa lain tidak bisa diajukan karena tidak ada yang membuat saldonya.</dd>
+                            </div>
+                            <div class="lg-kind">
+                                <dt>Khusus</dt>
+                                <dd>Centang <em>Cuti ini punya syarat</em> di form. Wajib mengisi jatah saldo. Contoh: Cuti Melahirkan (perempuan, tepat 90 hari, wajib lampiran), Cuti Menikah (maksimal 3 hari), Cuti Duka.</dd>
+                            </div>
+                            <div class="lg-kind">
+                                <dt>Nonaktif</dt>
+                                <dd>Jenis cuti tidak bisa diajukan lagi walau saldonya masih ada. Pakai ini daripada menghapus, supaya riwayat saldo dan pengajuan tetap utuh.</dd>
+                            </div>
+                        </dl>
+                    </div>
+                </div>
             </section>
 
             <section class="pr-panel" aria-labelledby="lt-title">
@@ -1476,6 +1573,39 @@
                     </table>
                 </div>
             </section>
+
+            <section class="pr-panel lg-faq" aria-labelledby="lg-h-faq">
+                <div class="pr-panel-head">
+                    <div>
+                        <h2 class="pr-panel-title" id="lg-h-faq">Pertanyaan umum</h2>
+                        <span class="pr-panel-sub">Klik pertanyaan untuk membuka jawabannya.</span>
+                    </div>
+                </div>
+                <details>
+                    <summary>Saya sudah menambah jenis cuti, kenapa karyawan belum bisa memilihnya?</summary>
+                    <div>Karena karyawan belum punya saldonya. Kolom <strong>Saldo {{ $year }}</strong> di tabel menunjukkan berapa karyawan yang sudah punya. Untuk cuti khusus, saldo dibuat setelah proses <code>leave:generate-special</code> dijalankan admin sistem. Cuti biasa selain Annual Leave tidak mendapat saldo, jadi jadikan cuti khusus kalau ingin bisa diajukan.</div>
+                </details>
+                <details>
+                    <summary>Kalau syarat atau jatah diubah, apa yang terjadi pada saldo dan pengajuan lama?</summary>
+                    <div>Pengajuan lama tidak berubah. Syarat baru dicek pada pengajuan berikutnya. Saldo yang sudah dibuat juga tetap; jatah baru hanya dipakai untuk saldo yang dibuat sesudahnya. Koreksi saldo satu karyawan di @can('ManageLeavesbalance')<a href="{{ route('pages.Leavesbalance') }}">Saldo cuti</a>@else menu Saldo cuti @endcan.</div>
+                </details>
+                <details>
+                    <summary>Apa beda "tepat N hari" dan "maksimal N hari"?</summary>
+                    <div><strong>Tepat N hari</strong>: karyawan hanya memilih tanggal mulai, tanggal selesai dihitung otomatis termasuk akhir pekan dan tanggal merah (cocok untuk cuti melahirkan). <strong>Maksimal N hari</strong>: karyawan memilih tanggal sendiri, tetapi satu pengajuan tidak boleh lebih dari N hari; tanggal merah tidak dihitung.</div>
+                </details>
+                <details>
+                    <summary>Kenapa DW dan On Job Training tidak bisa mengajukan cuti?</summary>
+                    <div>Keduanya tidak punya hak cuti secara bawaan. Kalau sebuah cuti khusus memang berlaku untuk mereka, centang DW atau On Job Training di bagian Status kepegawaian pada form cuti itu.</div>
+                </details>
+                <details>
+                    <summary>Apakah "Cuti dibayar" memengaruhi payroll?</summary>
+                    <div>Belum. Saat ini hanya penanda; payroll menghitung semua hari cuti di roster sebagai hari dibayar.</div>
+                </details>
+                <details>
+                    <summary>Boleh menghapus jenis cuti?</summary>
+                    <div>Tidak disarankan: saldo karyawan ikut terhapus. Nonaktifkan saja lewat tombol <strong>Ubah</strong>, hapus centang <em>Aktif</em>.</div>
+                </details>
+            </section>
         </section>
     </div>
 @endsection
@@ -1504,10 +1634,11 @@
                         + (r.is_active ? '' : '<span class="status-badge is-rejected">Nonaktif</span>')
                         + (r.is_special ? '<span class="lt-tag is-accent">Khusus</span>' : '<span class="lt-tag">Biasa</span>')
                         + (r.is_paid ? '' : '<span class="lt-tag">Tidak dibayar</span>')
-                        + (r.is_annual ? '<span class="lt-tag">Otomatis tiap ulang tahun kerja</span>' : '') + '</span>' },
+                        + (r.is_annual ? '<span class="lt-tag">Dibagikan otomatis tiap tahun</span>' : '')
+                        + (!r.is_annual && r.is_active && !r.employees ? `<span class="lt-tag is-warn">${r.is_special ? 'Belum bisa diajukan: saldo belum dibuat' : 'Belum bisa diajukan: cuti biasa tidak dapat saldo otomatis'}</span>` : '') + '</span>' },
                     { data: 'rules', render: d => d && d.length ? `<ul class="lt-rule-list">${d.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : '<span class="pr-muted">Tanpa syarat</span>' },
-                    { data: 'default_balance', render: (d, t, r) => r.is_annual
-                        ? '<span class="lt-num">12 hari</span><span class="pr-cell-sub">15 untuk manager</span>'
+                    { data: 'default_balance', render: (d, t, r) => r.annual
+                        ? `<span class="lt-num">${n(r.annual.regular)} hari</span><span class="pr-cell-sub">${n(r.annual.graded)} untuk ${n(r.annual.gradings)} grading terpilih${r.annual.setting_url ? `, <a href="${esc(r.annual.setting_url)}">atur</a>` : ''}</span>`
                         : (d === null ? '<span class="pr-muted">Tidak ada</span>' : `<span class="lt-num">${n(d)} hari</span><span class="pr-cell-sub">per tahun</span>`) },
                     { data: 'employees', render: (d, t, r) => d ? `<span class="lt-num">${n(d)} karyawan</span><span class="pr-cell-sub">sisa ${n(r.days_left)} hari</span>` : '<span class="pr-muted">Belum ada</span>' },
                     { data: 'req_approved', render: (d, t, r) => (d || r.req_pending)

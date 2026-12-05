@@ -43,14 +43,15 @@ class HolidayController extends Controller
 
         $isHindu       = $employee->religion === 'Hindu';
         $myTypes       = $isHindu ? ['Hindu', 'All'] : ['Non Hindu', 'All'];
-        $isDw          = strtoupper($employee->status_employee ?? '') === 'DW';
-        $isStaticStore = in_array($employee->primaryStore()->value('stores_tables.id'), PublicHoliday::STATIC_STORE_IDS, true);
+        // is_dw dipertahankan untuk aplikasi versi lama: artinya "status saya tidak mendapat PH" (PH Setting)
+        $isDw          = !\App\Models\PhSetting::eligible($employee->status_employee);
+        $isStaticStore = \App\Models\PhSetting::voidsSunday($employee->primaryStore()->value('stores_tables.id'));
         $types         = self::GROUPS[$group] ?? $myTypes;
 
         $today = now()->toDateString();
         $rows = PublicHoliday::whereYear('date', $year)->whereIn('type', $types)->orderBy('date')->get();
 
-        $holidays = $rows->map(function (PublicHoliday $ph) use ($myTypes, $isDw, $isStaticStore, $today) {
+        $holidays = $rows->map(function (PublicHoliday $ph) use ($myTypes, $isDw, $isStaticStore, $today, $employee) {
             $date      = Carbon::parse($ph->date)->timezone(config('app.timezone'));
             $forMyType = in_array($ph->type, $myTypes, true);
             $sundayLost = $forMyType && $isStaticStore && $date->isSunday();
@@ -58,7 +59,7 @@ class HolidayController extends Controller
             // Kenapa PH ini tidak berlaku untuk saya, kalau tidak berlaku
             $note = match (true) {
                 !$forMyType => $ph->type === 'Hindu' ? 'Khusus karyawan beragama Hindu' : 'Khusus karyawan non Hindu',
-                $isDw       => 'Karyawan DW tidak mendapat libur nasional',
+                $isDw       => 'Status ' . ($employee->status_employee ?: 'Anda') . ' tidak mendapat libur nasional',
                 $sundayLost => 'Jatuh hari Minggu, tidak diganti untuk lokasi Anda',
                 default     => null,
             };
@@ -100,7 +101,8 @@ class HolidayController extends Controller
                     'religion'           => $employee->religion,
                     'group'              => $isHindu ? 'hindu' : 'non_hindu',
                     'group_label'        => $isHindu ? 'Hindu' : 'Non Hindu',
-                    'is_dw'              => $isDw,
+                    'is_dw'              => $isDw, // = status saya tidak mendapat PH (PH Setting)
+                    'status_employee'    => $employee->status_employee,
                     'sunday_not_replaced' => $isStaticStore,
                 ],
                 'next'      => $nextDate ? [

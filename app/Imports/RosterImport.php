@@ -522,7 +522,7 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
                 if ($raw === '') {
                     // Sel kosong tapi tanggal ini PH asli → PH dinikmati langsung
                     // DW tidak berhak PH → skip
-                    $isEmptyButPH = $employee->status_employee !== 'DW'
+                    $isEmptyButPH = \App\Models\PhSetting::eligible($employee->status_employee)
                         && $this->isPublicHolidayForEmployee($phMap, $date, $employee->religion)
                         && !$this->isPhVoidedOnSunday($date, $employee);
  
@@ -559,8 +559,8 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
                     continue;
                 }
  
-                if ($raw === 'PH' && strtoupper($employee->status_employee ?? '') === 'DW') {
-                    $this->errors[] = "Pengenal '{$pengenal}' tanggal {$date} dilewati: status DW tidak mendapat Public Holiday.";
+                if ($raw === 'PH' && !\App\Models\PhSetting::eligible($employee->status_employee)) {
+                    $this->errors[] = "Pengenal '{$pengenal}' tanggal {$date} dilewati: status {$employee->status_employee} tidak mendapat Public Holiday (PH Setting).";
                     continue;
                 }
  
@@ -646,7 +646,7 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
                 // Hari pengganti yang tertimpa shift: saldonya kembali tersedia
                 RosterPHCarryover::refundUsedOn($employee->id, $date);
  
-                $isPH = $employee->status_employee !== 'DW'
+                $isPH = \App\Models\PhSetting::eligible($employee->status_employee)
                     && $this->isPublicHolidayForEmployee($phMap, $date, $employee->religion);
                 if ($isPH && $this->isPhVoidedOnSunday($date, $employee)) {
                     $isPH = false;
@@ -738,10 +738,8 @@ class RosterImport implements ToArray, WithCalculatedFormulas, WithMultipleSheet
      */
     private function isStaticStore(Employee $employee): bool
     {
-        return $this->staticStoreCache[$employee->id] ??= in_array(
-            $employee->primaryStore()->value('stores_tables.id'),
-            PublicHoliday::STATIC_STORE_IDS,
-            true
+        return $this->staticStoreCache[$employee->id] ??= \App\Models\PhSetting::voidsSunday(
+            $employee->primaryStore()->value('stores_tables.id')
         );
     }
 

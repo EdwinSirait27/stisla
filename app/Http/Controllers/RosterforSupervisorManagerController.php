@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Log;
 
 class RosterforSupervisorManagerController extends Controller
 {
-     private function allowedDayTypes(?string $statusEmployee): array
+     private function baseDayTypes(?string $statusEmployee): array
     {
         $status = strtoupper($statusEmployee ?? '');
         if ($status === 'DW') {
@@ -24,6 +24,16 @@ class RosterforSupervisorManagerController extends Controller
             return ['Work', 'Off', 'Public Holiday'];
         }
         return ['Work', 'Off', 'Public Holiday', 'Leave', 'Cuti Melahirkan'];
+    }
+
+    /** Public Holiday hanya untuk status yang mendapat PH (PH Setting); jenis lain tetap per status. */
+    private function allowedDayTypes(?string $statusEmployee): array
+    {
+        $types = array_values(array_diff($this->baseDayTypes($statusEmployee), ['Public Holiday']));
+        if (\App\Models\PhSetting::eligible($statusEmployee)) {
+            array_splice($types, 2, 0, ['Public Holiday']);
+        }
+        return $types;
     }
     private function getToilApprovedDatesMap(array $employeeIds, string $startDate, string $endDate): array
     {
@@ -300,7 +310,7 @@ class RosterforSupervisorManagerController extends Controller
      */
     private function isEligibleForPH(?string $statusEmployee): bool
     {
-        return !in_array(strtoupper($statusEmployee ?? ''), ['DW']);
+        return \App\Models\PhSetting::eligible($statusEmployee); // status tanpa PH diatur di PH Setting
     }
 
     public function bulkAssign(Request $request)

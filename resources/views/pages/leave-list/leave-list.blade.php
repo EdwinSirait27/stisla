@@ -1523,6 +1523,9 @@
                 padding-right: var(--pr-space-md);
             }
         }
+        .lv-emp-link { color: var(--pr-accent-strong); text-decoration: none; }
+        .lv-emp-link:hover { text-decoration: underline; }
+        .lv-emp-link:focus-visible { outline: 2px solid var(--pr-accent); outline-offset: 2px; }
     </style>
 @endpush
 
@@ -1562,6 +1565,9 @@
                             <h2 class="pr-panel-title" id="lv-mine-title">Saldo saya</h2>
                             <span class="pr-panel-sub">{{ $me->employee_name }}</span>
                         </div>
+                        @if (\App\Http\Controllers\LeaveController::canOpenEmployee())
+                            <a href="{{ route('leave.list.employee', \App\Http\Controllers\LeaveController::hashId($me->id)) }}?year={{ $year }}" class="pr-btn pr-btn-sm">Lihat rincian</a>
+                        @endif
                     </div>
                     @if ($myBalances->isEmpty())
                         <p class="pr-empty-note">Belum ada saldo cuti untuk {{ $year }}. Cuti tahunan diberikan otomatis setelah 1 tahun bekerja. Hubungi HR kalau seharusnya sudah ada.</p>

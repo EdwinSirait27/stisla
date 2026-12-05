@@ -416,7 +416,7 @@
                         <div class="pr-panel-head">
                             <div>
                                 <h2 class="pr-panel-title" id="h-files">Foto dan dokumen</h2>
-                                <span class="pr-panel-sub">JPG, PNG, atau WEBP, maksimal 512 KB per file (foto absensi 2 MB). {{ $isEdit ? 'Kosongkan kalau tidak diganti.' : 'Boleh diisi nanti.' }}</span>
+                                <span class="pr-panel-sub">JPG, PNG, atau WEBP, maksimal 15 MB per file (tanda tangan 512 KB), boleh langsung dari kamera HP. Foto dikecilkan otomatis saat disimpan. {{ $isEdit ? 'Kosongkan kalau tidak diganti.' : 'Boleh diisi nanti.' }}</span>
                                 <span class="pr-panel-sub">Foto absensi dipakai untuk verifikasi wajah saat absen kerja dan lembur di aplikasi. Tanpa foto absensi, absen di aplikasi dikunci. Gunakan foto wajah dari depan, terang, tanpa masker atau kacamata gelap.</span>
                             </div>
                         </div>
@@ -429,7 +429,7 @@
                                         <img id="prev-{{ $f }}" src="{{ $cur ? route($route, basename($cur)) : '' }}" alt="" @if (!$cur) hidden @endif>
                                         <span id="none-{{ $f }}" @if ($cur) hidden @endif>Belum ada</span>
                                     </div>
-                                    <input type="file" id="{{ $f }}" name="{{ $f }}" accept=".jpg,.jpeg,.png,.webp" class="emp-file js-file @error($f) is-invalid @enderror" data-max-kb="{{ $f === 'attendance_photos' ? 2048 : 512 }}" @if ($f === 'signature_file') data-keep-alpha @endif data-prev="prev-{{ $f }}" data-none="none-{{ $f }}">
+                                    <input type="file" id="{{ $f }}" name="{{ $f }}" accept=".jpg,.jpeg,.png,.webp" class="emp-file js-file @error($f) is-invalid @enderror" data-max-kb="{{ $f === 'signature_file' ? 512 : \App\Services\UploadStorage::PHOTO_MAX_KB }}" @if ($f === 'signature_file') data-keep-alpha @endif data-prev="prev-{{ $f }}" data-none="none-{{ $f }}">
                                     @error($f)<span class="emp-error">{{ $message }}</span>@enderror
                                 </div>
                             @endforeach

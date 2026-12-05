@@ -77,6 +77,11 @@ class Kernel extends ConsoleKernel
             ->dailyAt('01:30')
             ->timezone('Asia/Makassar')
             ->withoutOverlapping();
+        // Training: karyawan baru / mutasi ikut mendapat training, lalu pengingat batas (pagi hari)
+        $schedule->command('training:daily')
+            ->dailyAt('07:30')
+            ->timezone('Asia/Makassar')
+            ->withoutOverlapping();
     }
     /**
      * Register the commands for the application.
